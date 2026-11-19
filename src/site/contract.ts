@@ -1,3 +1,4 @@
+import { writeFileSync } from "node:fs";
 import { z } from "zod";
 
 /**
@@ -61,6 +62,16 @@ export const InboxResponse = z.object({
   leads: z.array(WireLead),
   /** Every command not yet acked, oldest first, at most 50. */
   commands: z.array(WireCommand),
+});
+
+/**
+ * How the service reads an inbox response: the envelope strictly, each lead and command one at a
+ * time, so one the service cannot read is acked and raised to Alex instead of blocking the rest.
+ */
+export const InboxEnvelope = z.object({
+  contract: z.literal(CONTRACT_VERSION),
+  leads: z.array(z.unknown()),
+  commands: z.array(z.unknown()),
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -160,3 +171,24 @@ export const ReportResponse = z.object({
   /** Echo of throughSeq once stored. The service sends nothing older again. */
   storedThroughSeq: z.number().int().nonnegative(),
 });
+
+export type WireLead = z.infer<typeof WireLead>;
+export type WireCommand = z.infer<typeof WireCommand>;
+export type WireConversation = z.infer<typeof WireConversation>;
+export type WireAlert = z.infer<typeof WireAlert>;
+export type WireHealth = z.infer<typeof WireHealth>;
+export type ReportRequest = z.infer<typeof ReportRequest>;
+
+/** Every schema the site checks its handlers against, as JSON Schema. */
+export function contractSchema(): Record<string, unknown> {
+  return {
+    contract: CONTRACT_VERSION,
+    inbox: { request: z.toJSONSchema(InboxRequest), response: z.toJSONSchema(InboxResponse) },
+    report: { request: z.toJSONSchema(ReportRequest), response: z.toJSONSchema(ReportResponse) },
+  };
+}
+
+if (import.meta.main && process.argv.includes("--write-schema")) {
+  writeFileSync("contract.schema.json", `${JSON.stringify(contractSchema(), null, 2)}\n`);
+  console.log("wrote contract.schema.json");
+}
