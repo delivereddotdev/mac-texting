@@ -39,7 +39,7 @@ const Change = z.object({
   unsent_at: z.string().optional(),
 });
 
-export type Gated =
+export type PrivacyGateResult =
   | { kind: "skip" }
   /** A new row. `message` is null unless it is in a lead's direct chat. */
   | { kind: "row"; rowid: number; message: SeenMessage | null }
@@ -49,11 +49,11 @@ export type Gated =
  * imsg's `participants` filter on watch.subscribe matches the sender, so it would drop our own
  * echoes and Alex's typed messages. That is why the filter is here and not in the subscription.
  */
-export function gate(
+export function privacyGate(
   message: unknown,
   leadHandleFor: (participant: string) => LeadHandle | null,
   businessNumber: string,
-): Gated {
+): PrivacyGateResult {
   const routing = Routing.safeParse(message);
   if (!routing.success) return { kind: "skip" };
   const { id, type, is_group, participants } = routing.data;
@@ -98,7 +98,8 @@ export function gate(
 export type RpcReply =
   | { kind: "result"; result: unknown }
   | { kind: "error"; code: number; message: string; data: unknown }
-  | { kind: "lost"; written: boolean };
+  | { kind: "lost_before_write" }
+  | { kind: "lost_after_write" };
 
 const SendResult = z.object({
   ok: z.literal(true),
@@ -126,10 +127,10 @@ export function toSendOutcome(reply: RpcReply): SendOutcome {
         ? { kind: "sent", guid: (result.data.guid ?? null) as MessageGuid | null }
         : { kind: "unknown", detail: "unreadable_send_result" };
     }
-    case "lost":
-      return reply.written
-        ? { kind: "unknown", detail: "no_reply_after_write" }
-        : { kind: "not_sent", retryable: true, detail: "imsg_not_running" };
+    case "lost_after_write":
+      return { kind: "unknown", detail: "no_reply_after_write" };
+    case "lost_before_write":
+      return { kind: "not_sent", retryable: true, detail: "imsg_not_running" };
     case "error": {
       const delivery = Delivery.safeParse(reply.data);
       if (delivery.success && delivery.data.retry_safe) {

@@ -75,7 +75,7 @@ export async function workOnce(): Promise<void> {
     if (stopping) return;
     switch (job.kind) {
       case "catch_up":
-        if (await catchUp(job)) recordCaughtUp(job);
+        if ((await catchUp(job)) === "caught_up") recordCaughtUp(job);
         break;
       case "decide":
         if (needsModel(job.view)) thinking ??= think(job);

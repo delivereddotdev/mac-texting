@@ -59,7 +59,7 @@ export class ImsgChild {
         done = true;
         this.#child = null;
         for (const pending of this.#pending.values()) {
-          pending.settle({ kind: "lost", written: pending.written });
+          pending.settle(lost(pending.written));
         }
         this.#pending.clear();
         resolve();
@@ -73,14 +73,11 @@ export class ImsgChild {
   request(method: string, params: Record<string, unknown>, timeoutMs: number): Promise<RpcReply> {
     const child = this.#child;
     if (child === null || !child.stdin.writable) {
-      return Promise.resolve({ kind: "lost", written: false });
+      return Promise.resolve(lost(false));
     }
     const id = this.#nextId++;
     return new Promise((resolve) => {
-      const timer = setTimeout(
-        () => pending.settle({ kind: "lost", written: pending.written }),
-        timeoutMs,
-      );
+      const timer = setTimeout(() => pending.settle(lost(pending.written)), timeoutMs);
       const pending: Pending = {
         written: false,
         settle: (reply) => {
@@ -91,7 +88,7 @@ export class ImsgChild {
       };
       this.#pending.set(id, pending);
       child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`, (error) => {
-        if (error) pending.settle({ kind: "lost", written: false });
+        if (error) pending.settle(lost(false));
         else pending.written = true;
       });
     });
@@ -125,4 +122,9 @@ export class ImsgChild {
     if (error !== undefined) pending.settle({ kind: "error", ...error, data: error.data });
     else pending.settle({ kind: "result", result });
   }
+}
+
+/** No reply came. Whether the request line reached imsg's stdin decides if a send may have run. */
+function lost(written: boolean): RpcReply {
+  return { kind: written ? "lost_after_write" : "lost_before_write" };
 }

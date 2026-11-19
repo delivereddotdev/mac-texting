@@ -21,8 +21,8 @@ import { ImsgChild } from "./rpc.ts";
 import {
   AfterPage,
   blocksSendLane,
-  gate,
   Notification,
+  privacyGate,
   readStatus,
   sentRowid,
   toSendOutcome,
@@ -154,14 +154,19 @@ function onNotification(raw: unknown): void {
 }
 
 function admit(message: unknown): void {
-  const gated = gate(message, leadHandleFor, messagesConfig().businessNumber);
+  const gated = privacyGate(message, leadHandleFor, messagesConfig().businessNumber);
   if (gated.kind === "row") observeRow(gated.rowid, gated.message);
   else if (gated.kind === "change") observeChange(gated.change);
 }
 
+/** Without the watch we could not see Alex take over, or the echo, so we never send blind. */
+function cannotSeeThreads(): boolean {
+  return !status.watching || status.database !== "ready";
+}
+
 export async function send(ticket: SendTicket): Promise<SendOutcome> {
   const imsg = child;
-  if (imsg === null || !status.watching || status.database !== "ready") {
+  if (imsg === null || cannotSeeThreads()) {
     return { kind: "not_sent", retryable: true, detail: "not_watching" };
   }
   const cursorBefore = watchResumePoint();
@@ -191,11 +196,11 @@ export async function send(ticket: SendTicket): Promise<SendOutcome> {
   return outcome;
 }
 
-export async function catchUp(work: CatchUpWork): Promise<boolean> {
+export async function catchUp(work: CatchUpWork): Promise<"caught_up" | "try_later"> {
   const imsg = child;
-  if (imsg === null || !status.watching) return false;
+  if (imsg === null || !status.watching) return "try_later";
   let since = catchUpStart(work);
-  if (since === null) return true;
+  if (since === null) return "caught_up";
   for (;;) {
     const reply = await imsg.request(
       "messages.after",
@@ -203,10 +208,10 @@ export async function catchUp(work: CatchUpWork): Promise<boolean> {
       READ_TIMEOUT_MS,
     );
     const page = reply.kind === "result" ? AfterPage.safeParse(reply.result) : null;
-    if (page === null || !page.success) return false;
+    if (page === null || !page.success) return "try_later";
     for (const message of page.data.messages) admit(message);
     since = page.data.next_rowid;
-    if (!page.data.has_more) return true;
+    if (!page.data.has_more) return "caught_up";
   }
 }
 

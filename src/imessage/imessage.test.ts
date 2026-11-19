@@ -248,7 +248,7 @@ describe("catching up a new lead", () => {
     addLead();
     const work = c.due().find((w) => w.kind === "catch_up");
     if (work?.kind !== "catch_up") throw new Error("expected a catch-up job");
-    expect(await m.catchUp(work)).toBe(true);
+    expect(await m.catchUp(work)).toBe("caught_up");
     expect(transcript()).toEqual(["parent: Hi, I just signed up"]);
     expect(ledgerBytes()).not.toContain("warm-up");
   });

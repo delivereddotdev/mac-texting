@@ -10,7 +10,7 @@
  *   worker.ts       Runs due work. Asks the brain, sends through imessage, records results.
  *
  * Every guarantee lives in one place:
- *   1 only leads           imessage/wire.ts gate() + LeadHandle, which only conversations mints
+ *   1 only leads           imessage/wire.ts privacyGate() + LeadHandle, which only conversations mints
  *   2 never twice          conversations ledger keys + SendTicket, which only beginSend mints
  *   3 Alex takes over       conversations/rules.ts, the "this_account" message case
  *   4 parent's language    brain (prompt + greetings) and evals
