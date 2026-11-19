@@ -1,4 +1,4 @@
 {
-  "model": "<openai model id, chosen when the first evals run>",
-  "reasoningEffort": "low"
+  "model": "gpt-6.2-sol",
+  "reasoningEffort": "medium"
 }
