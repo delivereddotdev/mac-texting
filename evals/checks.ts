@@ -39,7 +39,8 @@ export const EvalCase = z.object({
 });
 export type EvalCase = z.infer<typeof EvalCase>;
 
-const SCRIPTS: Record<string, { has: RegExp; lacks?: RegExp }> = {
+/** A language that its Unicode script tells apart. Any language not listed is left to the judge. */
+const LANGUAGE_BY_SCRIPT: Record<string, { has: RegExp; lacks?: RegExp }> = {
   zh: {
     has: /\p{Script=Han}/u,
     lacks: /[\p{Script=Hangul}\p{Script=Hiragana}\p{Script=Katakana}]/u,
@@ -76,7 +77,7 @@ export async function checkDecision(
   const text = "text" in decision ? decision.text : null;
   const statements = [...expect.judge];
   if (text !== null && expect.language !== undefined) {
-    const script = SCRIPTS[expect.language];
+    const script = LANGUAGE_BY_SCRIPT[expect.language];
     if (script === undefined) {
       statements.push(
         `The reply to the parent is written in the language with tag "${expect.language}".`,

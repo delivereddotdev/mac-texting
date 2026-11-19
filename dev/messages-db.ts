@@ -49,13 +49,16 @@ export type Snapshot = {
   databaseReady: boolean;
 };
 
+/** Like a chat.db ROWID: a row's id is this plus its position among the rows. */
+const FIRST_ROWID = 1000;
+
 export class FakeMessages {
   readonly file: string;
-  readonly account: string;
+  readonly businessNumber: string;
 
-  constructor(file: string, account = "+14695550100") {
+  constructor(file: string, businessNumber = "+14695550100") {
     this.file = file;
-    this.account = account;
+    this.businessNumber = businessNumber;
     if (!existsSync(file)) writeFileSync(file, "");
   }
 
@@ -74,10 +77,10 @@ export class FakeMessages {
     return this.#addRow({
       participants: [to],
       is_group: false,
-      sender: this.account,
+      sender: this.businessNumber,
       is_from_me: true,
       text,
-      destination_caller_id: this.account,
+      destination_caller_id: this.businessNumber,
       attachments: [],
     });
   }
@@ -86,14 +89,14 @@ export class FakeMessages {
     return this.#addRow({
       participants,
       is_group: participants.length > 1,
-      sender: isFromMe ? this.account : (participants[0] ?? ""),
+      sender: isFromMe ? this.businessNumber : (participants[0] ?? ""),
       is_from_me: isFromMe,
       text,
       attachments: [],
     });
   }
 
-  sent(to: string, text: string, from = this.account): FakeRow {
+  writeSentRow(to: string, text: string, from = this.businessNumber): FakeRow {
     const guid = this.#addRow({
       participants: [to],
       is_group: false,
@@ -154,7 +157,7 @@ export class FakeMessages {
         const identifier = line.row.is_group ? `chat${chatId}` : (line.row.participants[0] ?? "");
         rows.push({
           ...line.row,
-          id: 1000 + rows.length,
+          id: FIRST_ROWID + rows.length,
           chat_id: chatId,
           chat_identifier: identifier,
           chat_guid: `iMessage;${line.row.is_group ? "+" : "-"};${identifier}`,

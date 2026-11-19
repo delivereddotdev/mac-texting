@@ -64,12 +64,6 @@ export const InboxResponse = z.object({
   commands: z.array(WireCommand),
 });
 
-export const InboxEnvelope = z.object({
-  contract: z.literal(CONTRACT_VERSION),
-  leads: z.array(z.unknown()),
-  commands: z.array(z.unknown()),
-});
-
 // ---------------------------------------------------------------------------------------------
 // POST /api/texting/report
 // The service says how it is and what changed. Sent every 15 s even when nothing changed, so it

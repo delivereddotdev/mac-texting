@@ -186,26 +186,26 @@ async function send(params: Params): Promise<unknown> {
   const text = p.text;
   switch (behavior) {
     case "deliver": {
-      const row = db.sent(to, text);
+      const row = db.writeSentRow(to, text);
       return snap.databaseReady
         ? { ok: true, transport: "applescript", id: row.id, guid: row.guid }
         : { ok: true, transport: "applescript" };
     }
     case "deliver_from_other_number": {
-      const row = db.sent(to, text, OTHER_NUMBER);
+      const row = db.writeSentRow(to, text, OTHER_NUMBER);
       return { ok: true, transport: "applescript", id: row.id, guid: row.guid };
     }
     case "deliver_unconfirmed":
-      db.sent(to, text);
+      db.writeSentRow(to, text);
       throw deliveryError("may_have_completed", false);
     case "not_started":
       throw deliveryError("not_started", true);
     case "still_in_flight":
-      db.sent(to, text);
+      db.writeSentRow(to, text);
       laneBlocked = true;
       throw deliveryError("still_in_flight", false);
     case "deliver_then_hang":
-      db.sent(to, text);
+      db.writeSentRow(to, text);
       return new Promise(() => {});
     case "crash":
       process.exit(1);

@@ -4,7 +4,7 @@
  */
 
 import { createHash } from "node:crypto";
-import type { z } from "zod";
+import { z } from "zod";
 import { brainStatus } from "../brain/index.ts";
 import { now, parseInstant } from "../clock.ts";
 import { siteConfig } from "../config.ts";
@@ -29,7 +29,6 @@ import type { LanguageTag, Stoppable } from "../primitives.ts";
 import { codeVersion } from "../version.ts";
 import {
   CONTRACT_VERSION,
-  InboxEnvelope,
   ReportResponse,
   WireCommand,
   WireLead,
@@ -92,6 +91,16 @@ export async function syncOnce(): Promise<void> {
   }
   if (failure !== null) throw failure;
 }
+
+/**
+ * How the service reads an inbox response: the envelope strictly, each lead and command one at a
+ * time, so one the service cannot read is acked and raised to Alex instead of blocking the rest.
+ */
+const InboxEnvelope = z.object({
+  contract: z.literal(CONTRACT_VERSION),
+  leads: z.array(z.unknown()),
+  commands: z.array(z.unknown()),
+});
 
 async function pullInbox(): Promise<void> {
   const ackLeads = [...toAck.leads];
@@ -252,7 +261,7 @@ function toWireAlert(attention: Attention): WireAlert {
   };
 }
 
-function spoken(phone: string | null): string {
+function phoneForDisplay(phone: string | null): string {
   if (phone === null) return "a parent";
   const us = /^\+1(\d{3})(\d{3})(\d{4})$/.exec(phone);
   return us ? `+1 ${us[1]}-${us[2]}-${us[3]}` : phone;
@@ -263,7 +272,7 @@ function quoted(text: string): string {
 }
 
 function alertText(attention: Attention): string {
-  const who = spoken(attention.handle);
+  const who = phoneForDisplay(attention.handle);
   const { what } = attention;
   switch (what.kind) {
     case "ai_asked":

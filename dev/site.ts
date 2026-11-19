@@ -261,7 +261,13 @@ async function cli(args: string[]): Promise<void> {
       return call("/dev/state");
     default:
       console.log(
-        "usage: dev-site serve | add-lead <phone> [lang] | pause | resume | take-over <phone> | hand-back <phone> | flag <phone> <note> | show",
+        [
+          "usage: dev-site serve [--port 8787] [--state data/dev-site.json]",
+          "       dev-site add-lead <phone> [lang] | pause | resume | take-over <phone>",
+          "       dev-site hand-back <phone> | flag <phone> <note> | show",
+          "The secret is TEXTING_SITE_SECRET (default dev-secret). Commands other than serve reach",
+          "a running server at DEV_SITE_URL (default http://127.0.0.1:8787).",
+        ].join("\n"),
       );
       process.exitCode = 2;
   }
