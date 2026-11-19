@@ -30,47 +30,6 @@ export type Seq = Brand<number, "Seq">;
 export type SendId = Brand<string, "SendId">;
 
 // ---------------------------------------------------------------------------------------------
-// Facts that come from outside
-// ---------------------------------------------------------------------------------------------
-
-/** A form submission, already parsed by the site module. `phone` is E.164. */
-export type Lead = {
-  id: LeadId;
-  phone: string;
-  /** The language the parent had picked on the site: en, zh or ko today. */
-  language: LanguageTag;
-  submittedAt: Instant;
-  /** The exact consent sentence the form showed, kept with the lead. */
-  consent: string;
-};
-
-/** Something Alex asked for on the site's admin page. */
-export type Command = { id: CommandId; issuedAt: Instant } & (
-  | { kind: "pause" }
-  | { kind: "resume" }
-  | { kind: "take_over"; phone: string }
-  | { kind: "hand_back"; phone: string }
-  | { kind: "flag"; phone: string; note: string }
-);
-
-/**
- * A new row in a lead's direct chat, already past the privacy gate in imessage.
- * "this_account" is any row with is_from_me: our own send echoing back, or Alex typing on his
- * iPhone. imsg cannot tell them apart; the rules do, by matching against our sends.
- */
-export type SeenMessage = { handle: LeadHandle; guid: MessageGuid; at: Instant; text: string } & (
-  | { from: "parent"; attachments: number }
-  | { from: "this_account"; viaBusinessNumber: boolean | null }
-);
-
-export type SeenChange = {
-  handle: LeadHandle;
-  guid: MessageGuid;
-  at: Instant;
-  change: "edited" | "unsent";
-};
-
-// ---------------------------------------------------------------------------------------------
 // Work the rules hand to the worker
 // ---------------------------------------------------------------------------------------------
 
@@ -115,14 +74,6 @@ export type SendTicket = Brand<
   },
   "SendTicket"
 >;
-
-/** What imsg told us about one attempt, in the only three cases that change what we do next. */
-export type SendOutcome =
-  | { kind: "sent"; guid: MessageGuid | null }
-  /** imsg proved the text never left. `retryable` is false when trying again cannot help. */
-  | { kind: "not_sent"; retryable: boolean; detail: string }
-  /** It may have left. Never retried. An echo in the thread or Alex settles it. */
-  | { kind: "unknown"; detail: string };
 
 // ---------------------------------------------------------------------------------------------
 // Conversation state, as the rules derive it from the ledger

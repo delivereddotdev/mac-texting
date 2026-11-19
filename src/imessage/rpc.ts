@@ -1,5 +1,6 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { createInterface } from "node:readline";
+import { z } from "zod";
 import type { RpcReply } from "./wire.ts";
 
 type ChildHandlers = {
@@ -8,6 +9,19 @@ type ChildHandlers = {
 };
 
 type Pending = { settle(reply: RpcReply): void; written: boolean };
+
+/** A stdout line that answers one of our requests. A line without a numeric id is a notification. */
+const Response = z.object({
+  id: z.number(),
+  result: z.unknown().optional(),
+  error: z
+    .object({
+      code: z.number().catch(0),
+      message: z.string().catch(""),
+      data: z.unknown().optional(),
+    })
+    .optional(),
+});
 
 /**
  * One `imsg rpc` child speaking JSON-RPC 2.0, one JSON object per line on stdin and stdout
@@ -94,31 +108,21 @@ export class ImsgChild {
   }
 
   #onLine(line: string): void {
-    let message: {
-      id?: unknown;
-      result?: unknown;
-      error?: { code?: unknown; message?: unknown; data?: unknown };
-    };
+    let message: unknown;
     try {
-      message = JSON.parse(line) as typeof message;
+      message = JSON.parse(line);
     } catch {
       return;
     }
-    if (typeof message.id !== "number") {
+    const response = Response.safeParse(message);
+    if (!response.success) {
       this.#handlers.onNotification(message);
       return;
     }
-    const pending = this.#pending.get(message.id);
+    const { id, result, error } = response.data;
+    const pending = this.#pending.get(id);
     if (pending === undefined) return;
-    if (message.error !== undefined) {
-      pending.settle({
-        kind: "error",
-        code: typeof message.error.code === "number" ? message.error.code : 0,
-        message: typeof message.error.message === "string" ? message.error.message : "",
-        data: message.error.data,
-      });
-    } else {
-      pending.settle({ kind: "result", result: message.result });
-    }
+    if (error !== undefined) pending.settle({ kind: "error", ...error, data: error.data });
+    else pending.settle({ kind: "result", result });
   }
 }

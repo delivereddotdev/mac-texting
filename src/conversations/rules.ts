@@ -1,19 +1,23 @@
 import { plusSeconds, secondsBetween } from "../clock.ts";
 import type { Instant, LanguageTag } from "../primitives.ts";
 import type { ConversationView, Decision, LessonPlan, Trace } from "../brain/index.ts";
-import { handleOfSend, sendIdFor, type LedgerEvent } from "./events.ts";
+import {
+  handleOfSend,
+  sendIdFor,
+  type Command,
+  type Lead,
+  type LedgerEvent,
+  type SeenChange,
+  type SeenMessage,
+  type SendOutcome,
+} from "./events.ts";
 import type {
   Attention,
-  Command,
   Floor,
-  Lead,
   LeadHandle,
   MessageGuid,
   Pause,
-  SeenChange,
-  SeenMessage,
   SendId,
-  SendOutcome,
   Seq,
   TranscriptEntry,
   Work,

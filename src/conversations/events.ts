@@ -1,49 +1,126 @@
 import { z } from "zod";
 import { Decision, Trace } from "../brain/index.ts";
 import type { Instant, LanguageTag } from "../primitives.ts";
-import type {
-  Command,
-  CommandId,
-  HandToOperatorWork,
-  Lead,
-  LeadHandle,
-  LeadId,
-  MessageGuid,
-  SeenChange,
-  SeenMessage,
-  SendId,
-  SendOutcome,
-  Seq,
-} from "./types.ts";
+import type { CommandId, LeadHandle, LeadId, MessageGuid, SendId, Seq } from "./types.ts";
 
 /**
- * Every fact the service records, in one union. The ledger stores them as JSON, in order.
+ * Every fact the service records, as zod schemas, each the one definition of its shape. The
+ * ledger stores them as JSON, in order, and parses every row with LedgerEvent at boot.
  * Conversation state is never stored; it is the fold of these through rules.apply.
  *
  * These shapes are persisted for the life of the business. A change must keep old rows
  * parseable: add optional fields, or add a new kind. parseEvent fails the boot on a row it
  * cannot read, rather than skipping it.
  */
-export type LedgerEvent =
-  | { kind: "lead"; lead: Lead }
-  | { kind: "rejected"; what: "lead" | "command"; id: string; problem: string }
-  | { kind: "command"; command: Command }
-  | { kind: "message"; message: SeenMessage }
-  | { kind: "message_changed"; change: SeenChange }
-  | { kind: "caught_up"; handle: LeadHandle }
-  | {
-      kind: "decided";
-      handle: LeadHandle;
-      turn: Seq;
-      basis: Seq;
-      decision: Decision;
-      trace: Trace;
-    }
-  | { kind: "decide_failed"; handle: LeadHandle; turn: Seq; attempt: number; error: string }
-  | { kind: "send_attempt"; sendId: SendId; attempt: number }
-  | { kind: "send_result"; sendId: SendId; attempt: number; outcome: SendOutcome }
-  | { kind: "handed_to_operator"; handle: LeadHandle; why: HandToOperatorWork["why"]; sendId: SendId }
-  | { kind: "messages_replaced"; cursorWas: number; sentRowid: number };
+
+const handle = z.string().transform((s) => s as LeadHandle);
+const instant = z.string().transform((s) => s as Instant);
+const seq = z
+  .number()
+  .int()
+  .transform((n) => n as Seq);
+const sendId = z.string().transform((s) => s as SendId);
+const guid = z.string().transform((s) => s as MessageGuid);
+
+/** A form submission, already parsed by the site module. `phone` is E.164. */
+const Lead = z.object({
+  id: z.string().transform((s) => s as LeadId),
+  phone: z.string(),
+  /** The language the parent had picked on the site: en, zh or ko today. */
+  language: z.string().transform((s) => s as LanguageTag),
+  submittedAt: instant,
+  /** The exact consent sentence the form showed, kept with the lead. */
+  consent: z.string(),
+});
+export type Lead = z.infer<typeof Lead>;
+
+const commandBase = { id: z.string().transform((s) => s as CommandId), issuedAt: instant };
+/** Something Alex asked for on the site's admin page. */
+const Command = z.discriminatedUnion("kind", [
+  z.object({ ...commandBase, kind: z.literal("pause") }),
+  z.object({ ...commandBase, kind: z.literal("resume") }),
+  z.object({ ...commandBase, kind: z.literal("take_over"), phone: z.string() }),
+  z.object({ ...commandBase, kind: z.literal("hand_back"), phone: z.string() }),
+  z.object({ ...commandBase, kind: z.literal("flag"), phone: z.string(), note: z.string() }),
+]);
+export type Command = z.infer<typeof Command>;
+
+const messageBase = { handle, guid, at: instant, text: z.string() };
+/**
+ * A new row in a lead's direct chat, already past the privacy gate in imessage.
+ * "this_account" is any row with is_from_me: our own send echoing back, or Alex typing on his
+ * iPhone. imsg cannot tell them apart; the rules do, by matching against our sends.
+ */
+const SeenMessage = z.discriminatedUnion("from", [
+  z.object({ ...messageBase, from: z.literal("parent"), attachments: z.number().int() }),
+  z.object({
+    ...messageBase,
+    from: z.literal("this_account"),
+    viaBusinessNumber: z.boolean().nullable(),
+  }),
+]);
+export type SeenMessage = z.infer<typeof SeenMessage>;
+
+const SeenChange = z.object({ handle, guid, at: instant, change: z.enum(["edited", "unsent"]) });
+export type SeenChange = z.infer<typeof SeenChange>;
+
+/** What imsg told us about one attempt, in the only three cases that change what we do next. */
+const SendOutcome = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("sent"), guid: guid.nullable() }),
+  /** imsg proved the text never left. `retryable` is false when trying again cannot help. */
+  z.object({ kind: z.literal("not_sent"), retryable: z.boolean(), detail: z.string() }),
+  /** It may have left. Never retried. An echo in the thread or Alex settles it. */
+  z.object({ kind: z.literal("unknown"), detail: z.string() }),
+]);
+export type SendOutcome = z.infer<typeof SendOutcome>;
+
+const LedgerEvent = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("lead"), lead: Lead }),
+  z.object({
+    kind: z.literal("rejected"),
+    what: z.enum(["lead", "command"]),
+    id: z.string(),
+    problem: z.string(),
+  }),
+  z.object({ kind: z.literal("command"), command: Command }),
+  z.object({ kind: z.literal("message"), message: SeenMessage }),
+  z.object({ kind: z.literal("message_changed"), change: SeenChange }),
+  z.object({ kind: z.literal("caught_up"), handle }),
+  z.object({
+    kind: z.literal("decided"),
+    handle,
+    turn: seq,
+    basis: seq,
+    decision: Decision,
+    trace: Trace,
+  }),
+  z.object({
+    kind: z.literal("decide_failed"),
+    handle,
+    turn: seq,
+    attempt: z.number().int(),
+    error: z.string(),
+  }),
+  z.object({ kind: z.literal("send_attempt"), sendId, attempt: z.number().int() }),
+  z.object({
+    kind: z.literal("send_result"),
+    sendId,
+    attempt: z.number().int(),
+    outcome: SendOutcome,
+  }),
+  z.object({
+    kind: z.literal("handed_to_operator"),
+    handle,
+    why: z.literal("send_unconfirmed"),
+    sendId,
+  }),
+  z.object({
+    kind: z.literal("messages_replaced"),
+    cursorWas: z.number().int(),
+    sentRowid: z.number().int(),
+  }),
+]);
+export type LedgerEvent = z.infer<typeof LedgerEvent>;
 
 /**
  * The idempotency key. The ledger's UNIQUE index on it is the single mechanism behind
@@ -111,102 +188,10 @@ export function handleOfSend(sendId: SendId): LeadHandle {
   return sendId.split(":")[1] as LeadHandle;
 }
 
-const handle = z.string().transform((s) => s as LeadHandle);
-const instant = z.string().transform((s) => s as Instant);
-const seq = z
-  .number()
-  .int()
-  .transform((n) => n as Seq);
-const sendId = z.string().transform((s) => s as SendId);
-const guid = z.string().transform((s) => s as MessageGuid);
-
-const LeadSchema = z.object({
-  id: z.string().transform((s) => s as LeadId),
-  phone: z.string(),
-  language: z.string().transform((s) => s as LanguageTag),
-  submittedAt: instant,
-  consent: z.string(),
-});
-
-const commandBase = { id: z.string().transform((s) => s as CommandId), issuedAt: instant };
-const CommandSchema = z.discriminatedUnion("kind", [
-  z.object({ ...commandBase, kind: z.literal("pause") }),
-  z.object({ ...commandBase, kind: z.literal("resume") }),
-  z.object({ ...commandBase, kind: z.literal("take_over"), phone: z.string() }),
-  z.object({ ...commandBase, kind: z.literal("hand_back"), phone: z.string() }),
-  z.object({ ...commandBase, kind: z.literal("flag"), phone: z.string(), note: z.string() }),
-]);
-
-const messageBase = { handle, guid, at: instant, text: z.string() };
-const SeenMessageSchema = z.discriminatedUnion("from", [
-  z.object({ ...messageBase, from: z.literal("parent"), attachments: z.number().int() }),
-  z.object({
-    ...messageBase,
-    from: z.literal("this_account"),
-    viaBusinessNumber: z.boolean().nullable(),
-  }),
-]);
-
-const SendOutcomeSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("sent"), guid: guid.nullable() }),
-  z.object({ kind: z.literal("not_sent"), retryable: z.boolean(), detail: z.string() }),
-  z.object({ kind: z.literal("unknown"), detail: z.string() }),
-]);
-
-const LedgerEventSchema: z.ZodType<LedgerEvent> = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("lead"), lead: LeadSchema }),
-  z.object({
-    kind: z.literal("rejected"),
-    what: z.enum(["lead", "command"]),
-    id: z.string(),
-    problem: z.string(),
-  }),
-  z.object({ kind: z.literal("command"), command: CommandSchema }),
-  z.object({ kind: z.literal("message"), message: SeenMessageSchema }),
-  z.object({
-    kind: z.literal("message_changed"),
-    change: z.object({ handle, guid, at: instant, change: z.enum(["edited", "unsent"]) }),
-  }),
-  z.object({ kind: z.literal("caught_up"), handle }),
-  z.object({
-    kind: z.literal("decided"),
-    handle,
-    turn: seq,
-    basis: seq,
-    decision: Decision,
-    trace: Trace,
-  }),
-  z.object({
-    kind: z.literal("decide_failed"),
-    handle,
-    turn: seq,
-    attempt: z.number().int(),
-    error: z.string(),
-  }),
-  z.object({ kind: z.literal("send_attempt"), sendId, attempt: z.number().int() }),
-  z.object({
-    kind: z.literal("send_result"),
-    sendId,
-    attempt: z.number().int(),
-    outcome: SendOutcomeSchema,
-  }),
-  z.object({
-    kind: z.literal("handed_to_operator"),
-    handle,
-    why: z.literal("send_unconfirmed"),
-    sendId,
-  }),
-  z.object({
-    kind: z.literal("messages_replaced"),
-    cursorWas: z.number().int(),
-    sentRowid: z.number().int(),
-  }),
-]);
-
 /**
  * The ledger row boundary. Rows are external data like any other, so they are parsed with a
  * zod schema that reuses brain's Decision and Trace schemas (one definition of each shape).
  */
 export function parseEvent(json: string): LedgerEvent {
-  return LedgerEventSchema.parse(JSON.parse(json));
+  return LedgerEvent.parse(JSON.parse(json));
 }

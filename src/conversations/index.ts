@@ -12,7 +12,16 @@ import { join } from "node:path";
 import { now, secondsBetween } from "../clock.ts";
 import { storeConfig } from "../config.ts";
 import type { Instant, LanguageTag } from "../primitives.ts";
-import { handleOf, keyOf, type LedgerEvent } from "./events.ts";
+import {
+  handleOf,
+  keyOf,
+  type Command,
+  type Lead,
+  type LedgerEvent,
+  type SeenChange,
+  type SeenMessage,
+  type SendOutcome,
+} from "./events.ts";
 import {
   addCheckpoint,
   advanceCursor,
@@ -29,16 +38,11 @@ import { buildReport } from "./report.ts";
 import { admits, apply, due as dueIn, emptyWorld, mayBegin, type World } from "./rules.ts";
 import type {
   CatchUpWork,
-  Command,
   DecideResult,
   DecideWork,
   HandToOperatorWork,
-  Lead,
   LeadHandle,
   Report,
-  SeenChange,
-  SeenMessage,
-  SendOutcome,
   SendTicket,
   SendWork,
   Seq,
@@ -46,27 +50,23 @@ import type {
   Work,
 } from "./types.ts";
 
+export type { Command, Lead, SeenChange, SeenMessage, SendOutcome } from "./events.ts";
 export type {
   Attention,
   CatchUpWork,
-  Command,
   CommandId,
   ConversationSummary,
   DecideResult,
   DecideWork,
   Floor,
   HandToOperatorWork,
-  Lead,
   LeadHandle,
   LeadId,
   LedgerStatus,
   MessageGuid,
   Pause,
   Report,
-  SeenChange,
-  SeenMessage,
   SendId,
-  SendOutcome,
   SendTicket,
   SendWork,
   Seq,
