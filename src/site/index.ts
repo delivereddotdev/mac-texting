@@ -218,7 +218,7 @@ function toWireConversation(summary: ConversationSummary): WireConversation {
     leadIds: summary.leadIds,
     submittedAt: summary.submittedAt,
     siteLanguage: summary.siteLanguage,
-    greetedAt: summary.greetedAt,
+    greetedAt: summary.firstTextAt,
     holder: floor.holder,
     why: floor.holder === "ai" ? null : floor.why,
     note: floor.holder === "operator" ? floor.note : null,

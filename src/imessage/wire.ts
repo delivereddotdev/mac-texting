@@ -3,7 +3,7 @@ import { parseInstant } from "../clock.ts";
 import type {
   LeadHandle,
   MessageGuid,
-  SeenChange,
+  ThisAccountChange,
   SeenMessage,
   SendOutcome,
 } from "../conversations/index.ts";
@@ -43,7 +43,7 @@ export type Gated =
   | { kind: "skip" }
   /** A new row. `message` is null unless it is in a lead's direct chat. */
   | { kind: "row"; rowid: number; message: SeenMessage | null }
-  | { kind: "change"; change: SeenChange };
+  | { kind: "change"; change: ThisAccountChange };
 
 /**
  * imsg's `participants` filter on watch.subscribe matches the sender, so it would drop our own

@@ -99,7 +99,7 @@ export const WireConversation = z.object({
   leadIds: z.array(z.string()),
   submittedAt: Iso,
   siteLanguage: z.string(),
-  /** First AI text confirmed in the thread. The site's 5-minute watchdog reads this. */
+  /** When the first text from Alex's number, the AI's or Alex's own, was seen in the thread. The site's 5-minute watchdog reads this. */
   greetedAt: Iso.nullable(),
   holder: z.enum(["ai", "operator", "nobody"]),
   /** Why the holder holds it, e.g. "ai_asked", "operator_wrote", "lesson_arranged", "opted_out". */
@@ -129,7 +129,7 @@ export const WireAlert = z.object({
 });
 
 export const WireHealth = z.object({
-  /** git commit of the running service, and when it started. */
+  /** A content hash of the running service's src/ ("c-" and 12 hex), and when it started. */
   code: z.string(),
   startedAt: Iso,
   paused: z.object({ by: z.enum(["operator", "service"]), why: z.string(), since: Iso }).nullable(),

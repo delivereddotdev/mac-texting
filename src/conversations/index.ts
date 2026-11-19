@@ -18,7 +18,7 @@ import {
   type Command,
   type Lead,
   type LedgerEvent,
-  type SeenChange,
+  type ThisAccountChange,
   type SeenMessage,
   type SendOutcome,
 } from "./events.ts";
@@ -26,13 +26,13 @@ import {
   addCheckpoint,
   advanceCursor,
   append,
-  checkpointFor,
   cursor,
   inTransaction,
   newestCheckpointAt,
   openLedger,
   readAll,
   restartWatchCursor,
+  watchCursorAsOf,
 } from "./ledger.ts";
 import { buildReport } from "./report.ts";
 import { admits, apply, due as dueIn, emptyWorld, mayBegin, type World } from "./rules.ts";
@@ -50,7 +50,7 @@ import type {
   Work,
 } from "./types.ts";
 
-export type { Command, Lead, SeenChange, SeenMessage, SendOutcome } from "./events.ts";
+export type { Command, Lead, ThisAccountChange, SeenMessage, SendOutcome } from "./events.ts";
 export type {
   Attention,
   CatchUpWork,
@@ -138,7 +138,7 @@ export function restartWatchBefore(sentRowid: number): void {
   });
 }
 
-export function observeChange(change: SeenChange): void {
+export function observeChange(change: ThisAccountChange): void {
   record({ kind: "message_changed", change });
 }
 
@@ -149,7 +149,7 @@ export function watchResumePoint(): number | null {
 
 /** The watch row id to read a new lead's chat from, or null when there is nothing before now to read. */
 export function catchUpStart(work: CatchUpWork): number | null {
-  return checkpointFor(work.from);
+  return watchCursorAsOf(work.readFrom);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -202,15 +202,18 @@ export function recordDecision(work: DecideWork, result: DecideResult): void {
     });
     return;
   }
-  const owed = world.conversations.get(work.handle)?.owed;
-  const attempt = owed?.turn === work.turn ? owed.failures + 1 : 1;
   record({
     kind: "decide_failed",
     handle: work.handle,
     turn: work.turn,
-    attempt,
+    attempt: nextDecideAttempt(work),
     error: result.error,
   });
+}
+
+function nextDecideAttempt(work: DecideWork): number {
+  const owed = world.conversations.get(work.handle)?.owed;
+  return owed?.turn === work.turn ? owed.failures + 1 : 1;
 }
 
 /**

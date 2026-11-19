@@ -7,12 +7,13 @@ import {
   type Command,
   type Lead,
   type LedgerEvent,
-  type SeenChange,
+  type ThisAccountChange,
   type SeenMessage,
   type SendOutcome,
 } from "./events.ts";
 import type {
   Attention,
+  DecideWork,
   Floor,
   LeadHandle,
   MessageGuid,
@@ -85,7 +86,7 @@ export type Conversation = {
   readonly sends: ReadonlyMap<SendId, Send>;
   /** Seq of the newest fact that makes an earlier plan stale: a parent text, Alex's text, a take-over. */
   readonly lastInterruptSeq: Seq;
-  readonly greetedAt: Instant | null;
+  readonly firstTextAt: Instant | null;
   readonly lesson: LessonPlan | null;
   readonly flags: readonly { at: Instant; note: string }[];
   readonly updatedSeq: Seq;
@@ -94,7 +95,7 @@ export type Conversation = {
 export type Owed = {
   readonly turn: Seq;
   readonly since: Instant;
-  readonly wait: number;
+  readonly quietSeconds: number;
   readonly failures: number;
   readonly lastFailureAt: Instant | null;
 };
@@ -137,10 +138,7 @@ export function admits(world: World, event: LedgerEvent): boolean {
   switch (event.kind) {
     case "message": {
       const conv = world.conversations.get(event.message.handle);
-      return (
-        conv !== undefined &&
-        secondsBetween(event.message.at, conv.openedAt) <= OPENED_GRACE_SECONDS
-      );
+      return conv !== undefined && notOlderThanLead(conv, event.message.at);
     }
     case "message_changed": {
       const conv = world.conversations.get(event.change.handle);
@@ -152,6 +150,11 @@ export function admits(world: World, event: LedgerEvent): boolean {
     default:
       return true;
   }
+}
+
+/** A lead who already texts Alex personally: their history from before the lead is never stored. */
+function notOlderThanLead(conv: Conversation, at: Instant): boolean {
+  return secondsBetween(at, conv.openedAt) <= OPENED_GRACE_SECONDS;
 }
 
 export function apply(world: World, entry: Entry): World {
@@ -177,7 +180,7 @@ function applyEvent(world: World, entry: Entry): World {
         ? onParentText(world, entry, event.message)
         : onOwnAccountText(world, entry, event.message);
     case "message_changed":
-      return onChange(world, entry, event.change);
+      return onOperatorEditedOrUnsent(world, entry, event.change);
     case "caught_up":
       return update(world, entry, event.handle, (conv) => ({ ...conv, caughtUp: true }));
     case "decided":
@@ -196,7 +199,7 @@ function applyEvent(world: World, entry: Entry): World {
     case "send_result":
       return onSendResult(world, entry, event.sendId, event.attempt, event.outcome);
     case "handed_to_operator":
-      return onUnconfirmed(world, entry, event.sendId);
+      return countAsSaidAndHandToOperator(world, entry, event.sendId);
     case "messages_replaced":
       return attend(world, entry, "urgent", null, { kind: "messages_replaced" });
   }
@@ -220,7 +223,7 @@ function onLead(world: World, entry: Entry, lead: Lead): World {
     owed: owe(entry, 0),
     sends: new Map(),
     lastInterruptSeq: 0 as Seq,
-    greetedAt: null,
+    firstTextAt: null,
     lesson: null,
     flags: [],
     updatedSeq: entry.seq,
@@ -282,7 +285,7 @@ function onParentText(
 ): World {
   const conv = world.conversations.get(message.handle);
   if (conv === undefined) return world;
-  const heard = withEntry(conv, {
+  const heard = insertInTimeOrder(conv, {
     from: "parent",
     at: message.at,
     text: message.text,
@@ -315,11 +318,16 @@ function onOwnAccountText(
   if (ours === null) {
     const wasAi = conv.floor.holder === "ai";
     const operatorWrote = interrupt(
-      withEntry(conv, { from: "operator", at: message.at, text: message.text, guid: message.guid }),
+      insertInTimeOrder(conv, {
+        from: "operator",
+        at: message.at,
+        text: message.text,
+        guid: message.guid,
+      }),
       entry,
       { holder: "operator", why: "operator_wrote", since: entry.at, note: null },
     );
-    const next = put(world, entry, { ...operatorWrote, greetedAt: conv.greetedAt ?? message.at });
+    const next = put(world, entry, { ...operatorWrote, firstTextAt: conv.firstTextAt ?? message.at });
     return wasAi ? attend(next, entry, "info", conv.handle, { kind: "operator_took_over" }) : next;
   }
   const next = put(world, entry, confirmSent(conv, ours, message.guid, message.at));
@@ -335,7 +343,7 @@ function onOwnAccountText(
   return attend(paused, entry, "urgent", conv.handle, { kind: "wrong_number_paused" });
 }
 
-function onChange(world: World, entry: Entry, change: SeenChange): World {
+function onOperatorEditedOrUnsent(world: World, entry: Entry, change: ThisAccountChange): World {
   const conv = world.conversations.get(change.handle);
   if (conv === undefined) return world;
   const next = put(
@@ -488,11 +496,11 @@ function onSendResult(
   }
 }
 
-function onUnconfirmed(world: World, entry: Entry, sendId: SendId): World {
+function countAsSaidAndHandToOperator(world: World, entry: Entry, sendId: SendId): World {
   const conv = world.conversations.get(handleOfSend(sendId));
   const send = conv?.sends.get(sendId);
   if (conv === undefined || send?.state.kind !== "sending") return world;
-  const doubted = withEntry(
+  const doubted = insertInTimeOrder(
     withSend(conv, { ...send, state: { kind: "unconfirmed", since: send.state.since } }),
     {
       from: "ai",
@@ -521,55 +529,72 @@ function onUnconfirmed(world: World, entry: Entry, sendId: SendId): World {
  */
 export function due(world: World, now: Instant): Work[] {
   const work: Work[] = [];
-  const since = (instant: Instant) => secondsBetween(instant, now);
   for (const conv of world.conversations.values()) {
     if (!conv.caughtUp) {
       work.push({
         kind: "catch_up",
         handle: conv.handle,
-        from: plusSeconds(conv.openedAt, -OPENED_GRACE_SECONDS),
+        readFrom: plusSeconds(conv.openedAt, -OPENED_GRACE_SECONDS),
       });
       continue;
     }
-    let busy = false;
-    for (const send of conv.sends.values()) {
-      const { state } = send;
-      if (state.kind === "waiting" || state.kind === "retrying") {
-        busy = true;
-        const ready =
-          state.kind === "waiting" ||
-          since(state.lastAt) >= (SEND_RETRY_SECONDS[state.attempts - 1] ?? 0);
-        if (ready && world.pause === null) work.push({ kind: "send", sendId: send.id });
-      } else if (state.kind === "sending") {
-        busy = true;
-        if (since(state.since) >= UNCONFIRMED_AFTER_SECONDS) {
-          work.push({
-            kind: "hand_to_operator",
-            handle: conv.handle,
-            why: "send_unconfirmed",
-            sendId: send.id,
-          });
-        }
-      }
-    }
-    const { owed } = conv;
-    if (busy || world.pause !== null || conv.floor.holder !== "ai" || owed === null) continue;
-    if (
-      owed.lastFailureAt !== null &&
-      since(owed.lastFailureAt) < (DECIDE_RETRY_SECONDS[owed.failures - 1] ?? 0)
-    ) {
-      continue;
-    }
-    if (since(owed.since) < owed.wait) continue;
-    work.push({
-      kind: "decide",
-      handle: conv.handle,
-      turn: owed.turn,
-      basis: world.lastSeq,
-      view: viewOf(conv, now),
-    });
+    work.push(...sendWork(world, conv, now));
+    const decide = decideWork(world, conv, now);
+    if (decide !== null) work.push(decide);
   }
   return work;
+}
+
+/** A waiting send goes out, a retry once its wait is over, and one stuck sending goes to Alex. */
+function sendWork(world: World, conv: Conversation, now: Instant): Work[] {
+  const work: Work[] = [];
+  for (const send of conv.sends.values()) {
+    const { state } = send;
+    if (state.kind === "waiting" || state.kind === "retrying") {
+      const ready =
+        state.kind === "waiting" ||
+        secondsBetween(state.lastAt, now) >= (SEND_RETRY_SECONDS[state.attempts - 1] ?? 0);
+      if (ready && world.pause === null) work.push({ kind: "send", sendId: send.id });
+    } else if (
+      state.kind === "sending" &&
+      secondsBetween(state.since, now) >= UNCONFIRMED_AFTER_SECONDS
+    ) {
+      work.push({
+        kind: "hand_to_operator",
+        handle: conv.handle,
+        why: "send_unconfirmed",
+        sendId: send.id,
+      });
+    }
+  }
+  return work;
+}
+
+/** The owed turn, once the quiet window and any model back-off are over. One text at a time per thread. */
+function decideWork(world: World, conv: Conversation, now: Instant): DecideWork | null {
+  const { owed } = conv;
+  if (hasTextInHand(conv) || world.pause !== null || conv.floor.holder !== "ai" || owed === null) {
+    return null;
+  }
+  const since = (instant: Instant) => secondsBetween(instant, now);
+  const backingOff =
+    owed.lastFailureAt !== null &&
+    since(owed.lastFailureAt) < (DECIDE_RETRY_SECONDS[owed.failures - 1] ?? 0);
+  if (backingOff || since(owed.since) < owed.quietSeconds) return null;
+  return {
+    kind: "decide",
+    handle: conv.handle,
+    turn: owed.turn,
+    basis: world.lastSeq,
+    view: viewOf(conv, now),
+  };
+}
+
+function hasTextInHand(conv: Conversation): boolean {
+  for (const send of conv.sends.values()) {
+    if (canStart(send.state) || send.state.kind === "sending") return true;
+  }
+  return false;
 }
 
 export function mayBegin(
@@ -627,10 +652,7 @@ export function sameText(a: string, b: string): boolean {
 }
 
 export function needsAnswer(conv: Conversation): boolean {
-  for (const send of conv.sends.values()) {
-    if (send.state.kind === "waiting" || send.state.kind === "retrying") return false;
-    if (send.state.kind === "sending") return false;
-  }
+  if (hasTextInHand(conv)) return false;
   const last = conv.transcript.at(-1);
   return last === undefined || last.from === "parent";
 }
@@ -657,8 +679,8 @@ export function viewOf(conv: Conversation, now: Instant): ConversationView {
   };
 }
 
-function owe(entry: Entry, wait: number): Owed {
-  return { turn: entry.seq, since: entry.at, wait, failures: 0, lastFailureAt: null };
+function owe(entry: Entry, quietSeconds: number): Owed {
+  return { turn: entry.seq, since: entry.at, quietSeconds, failures: 0, lastFailureAt: null };
 }
 
 function canStart(state: SendState): boolean {
@@ -710,8 +732,8 @@ function confirmSent(
 ): Conversation {
   const sent = withSend(conv, { ...send, state: { kind: "sent", guid, at } });
   const rest = sent.transcript.filter((e) => !(e.from === "ai" && e.sendId === send.id));
-  return withEntry(
-    { ...sent, transcript: rest, greetedAt: sent.greetedAt ?? at },
+  return insertInTimeOrder(
+    { ...sent, transcript: rest, firstTextAt: sent.firstTextAt ?? at },
     { from: "ai", at, text: send.text, guid, sendId: send.id, trace: send.trace, confirmed: true },
   );
 }
@@ -722,7 +744,7 @@ function withSend(conv: Conversation, send: Send): Conversation {
   return { ...conv, sends };
 }
 
-function withEntry(conv: Conversation, entry: TranscriptEntry): Conversation {
+function insertInTimeOrder(conv: Conversation, entry: TranscriptEntry): Conversation {
   const transcript = [...conv.transcript];
   let index = transcript.length;
   while (index > 0 && (transcript[index - 1]?.at ?? "") > entry.at) index -= 1;

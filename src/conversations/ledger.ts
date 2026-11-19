@@ -106,11 +106,13 @@ export function addCheckpoint(at: Instant, watch: number): void {
   ledger().prepare("INSERT OR IGNORE INTO checkpoints (at, watch) VALUES (?, ?)").run(at, watch);
 }
 
-export function checkpointFor(at: Instant): number | null {
-  const row =
-    ledger()
-      .prepare("SELECT watch FROM checkpoints WHERE at <= ? ORDER BY at DESC LIMIT 1")
-      .get(at) ?? ledger().prepare("SELECT watch FROM checkpoints ORDER BY at LIMIT 1").get();
+export function watchCursorAsOf(at: Instant): number | null {
+  const newestBefore = ledger()
+    .prepare("SELECT watch FROM checkpoints WHERE at <= ? ORDER BY at DESC LIMIT 1")
+    .get(at);
+  const oldestAfter = () =>
+    ledger().prepare("SELECT watch FROM checkpoints ORDER BY at LIMIT 1").get();
+  const row = newestBefore ?? oldestAfter();
   return row === undefined ? null : Number(row.watch);
 }
 

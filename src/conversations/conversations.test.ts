@@ -193,7 +193,7 @@ describe("never texted twice", () => {
     advance(600);
     expect(c.due()).toEqual([]);
     expect(conversation().floor).toEqual({ holder: "ai" });
-    expect(conversation().greetedAt).not.toBeNull();
+    expect(conversation().firstTextAt).not.toBeNull();
     expect(conversation().transcript).toMatchObject([{ from: "ai", confirmed: true }]);
   });
 

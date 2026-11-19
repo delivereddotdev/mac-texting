@@ -33,7 +33,7 @@ export type SendId = Brand<string, "SendId">;
 // Work the rules hand to the worker
 // ---------------------------------------------------------------------------------------------
 
-export type CatchUpWork = { kind: "catch_up"; handle: LeadHandle; from: Instant };
+export type CatchUpWork = { kind: "catch_up"; handle: LeadHandle; readFrom: Instant };
 
 export type DecideWork = {
   kind: "decide";
@@ -108,7 +108,8 @@ export type ConversationSummary = {
   leadIds: LeadId[];
   submittedAt: Instant;
   siteLanguage: LanguageTag;
-  greetedAt: Instant | null;
+  /** When the first text from Alex's number, the AI's or Alex's own, was seen in the thread. */
+  firstTextAt: Instant | null;
   floor: Floor;
   lesson: LessonPlan | null;
   transcript: TranscriptEntry[];

@@ -43,7 +43,7 @@ export function summarize(conv: Conversation): ConversationSummary {
     leadIds: conv.leads.map((lead) => lead.id),
     submittedAt: conv.openedAt,
     siteLanguage: conv.siteLanguage,
-    greetedAt: conv.greetedAt,
+    firstTextAt: conv.firstTextAt,
     floor: conv.floor,
     lesson: conv.lesson,
     transcript: [...conv.transcript],
@@ -61,7 +61,10 @@ export function status(world: World): LedgerStatus {
     if (conv.floor.holder === "nobody") continue;
     open += 1;
     if (conv.floor.holder === "operator") needsOperator += 1;
-    if (conv.greetedAt === null && (oldestUngreeted === null || conv.openedAt < oldestUngreeted)) {
+    if (
+      conv.firstTextAt === null &&
+      (oldestUngreeted === null || conv.openedAt < oldestUngreeted)
+    ) {
       oldestUngreeted = conv.openedAt;
     }
   }

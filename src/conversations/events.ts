@@ -61,8 +61,14 @@ const SeenMessage = z.discriminatedUnion("from", [
 ]);
 export type SeenMessage = z.infer<typeof SeenMessage>;
 
-const SeenChange = z.object({ handle, guid, at: instant, change: z.enum(["edited", "unsent"]) });
-export type SeenChange = z.infer<typeof SeenChange>;
+/** An edit or unsend, in a lead's direct chat, of a row sent from Alex's account. */
+const ThisAccountChange = z.object({
+  handle,
+  guid,
+  at: instant,
+  change: z.enum(["edited", "unsent"]),
+});
+export type ThisAccountChange = z.infer<typeof ThisAccountChange>;
 
 /** What imsg told us about one attempt, in the only three cases that change what we do next. */
 const SendOutcome = z.discriminatedUnion("kind", [
@@ -84,7 +90,7 @@ const LedgerEvent = z.discriminatedUnion("kind", [
   }),
   z.object({ kind: z.literal("command"), command: Command }),
   z.object({ kind: z.literal("message"), message: SeenMessage }),
-  z.object({ kind: z.literal("message_changed"), change: SeenChange }),
+  z.object({ kind: z.literal("message_changed"), change: ThisAccountChange }),
   z.object({ kind: z.literal("caught_up"), handle }),
   z.object({
     kind: z.literal("decided"),
