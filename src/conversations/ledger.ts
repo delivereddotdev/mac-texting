@@ -1,5 +1,8 @@
+import { mkdirSync } from "node:fs";
+import { dirname } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import type { Instant } from "../primitives.ts";
-import type { LedgerEvent } from "./events.ts";
+import { parseEvent, type LedgerEvent } from "./events.ts";
 import type { Seq } from "./types.ts";
 
 /**
@@ -7,29 +10,45 @@ import type { Seq } from "./types.ts";
  * module; nothing else opens it. Synchronous calls on Node's one thread mean a check in rules
  * and the insert that follows it cannot interleave with another fact.
  *
- *   PRAGMA journal_mode = WAL;  PRAGMA synchronous = FULL;
- *
- *   CREATE TABLE IF NOT EXISTS events (
- *     seq    INTEGER PRIMARY KEY AUTOINCREMENT,
- *     key    TEXT NOT NULL UNIQUE,   -- keyOf(event): the idempotency key
- *     handle TEXT,                   -- the lead's E.164 number, NULL for pause and resume
- *     at     TEXT NOT NULL,          -- the app clock when recorded
- *     body   TEXT NOT NULL           -- the LedgerEvent as JSON
- *   );
- *
- *   CREATE TABLE IF NOT EXISTS cursors (
- *     name  TEXT PRIMARY KEY,        -- 'watch': highest imsg row id handled
- *     value INTEGER NOT NULL         -- 'report': highest seq the site confirmed storing
- *   );
- *
- * Two tables. Conversation state is not a table; it is derived, so it cannot drift from the facts.
+ * Three tables. Conversation state is not a table; it is derived, so it cannot drift from the
+ * facts. `checkpoints` maps a time to the watch cursor at that time, so the chat of a new lead
+ * can be read from just before the lead was submitted without scanning Alex's whole history.
  */
+const SCHEMA = `
+  PRAGMA journal_mode = WAL;
+  PRAGMA synchronous = FULL;
+  PRAGMA busy_timeout = 5000;
 
-let path: string | null = null;
+  CREATE TABLE IF NOT EXISTS events (
+    seq    INTEGER PRIMARY KEY AUTOINCREMENT,
+    key    TEXT NOT NULL UNIQUE,
+    handle TEXT,
+    at     TEXT NOT NULL,
+    body   TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS cursors (
+    name  TEXT PRIMARY KEY,
+    value INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS checkpoints (
+    at    TEXT PRIMARY KEY,
+    watch INTEGER NOT NULL
+  );
+`;
+
+let db: DatabaseSync | null = null;
+
+function ledger(): DatabaseSync {
+  if (db === null) throw new Error("the ledger is not open; call openConversations() first");
+  return db;
+}
 
 export function openLedger(file: string): void {
-  path = file;
-  throw new Error("not implemented");
+  mkdirSync(dirname(file), { recursive: true });
+  db = new DatabaseSync(file);
+  db.exec(SCHEMA);
 }
 
 /** INSERT OR IGNORE. Returns the new seq, or null when a fact with this key is already stored. */
@@ -39,32 +58,67 @@ export function append(
   at: Instant,
   event: LedgerEvent,
 ): Seq | null {
-  void key;
-  void handle;
-  void at;
-  void event;
-  throw new Error("not implemented");
+  const result = ledger()
+    .prepare("INSERT OR IGNORE INTO events (key, handle, at, body) VALUES (?, ?, ?, ?)")
+    .run(key, handle, at, JSON.stringify(event));
+  return result.changes === 0 ? null : (Number(result.lastInsertRowid) as Seq);
 }
 
 /** Every fact in seq order, parsed with parseEvent. Used once, at boot. */
-export function readAll(): Iterable<{ seq: Seq; at: Instant; event: LedgerEvent }> {
-  throw new Error("not implemented");
+export function* readAll(): Iterable<{ seq: Seq; at: Instant; event: LedgerEvent }> {
+  const rows = ledger().prepare("SELECT seq, at, body FROM events ORDER BY seq").iterate();
+  for (const row of rows) {
+    yield {
+      seq: Number(row.seq) as Seq,
+      at: String(row.at) as Instant,
+      event: parseEvent(String(row.body)),
+    };
+  }
 }
 
 export function cursor(name: "watch" | "report"): number | null {
-  void name;
-  throw new Error("not implemented");
+  const row = ledger().prepare("SELECT value FROM cursors WHERE name = ?").get(name);
+  return row === undefined ? null : Number(row.value);
 }
 
-export function setCursor(name: "watch" | "report", value: number): void {
-  void name;
-  void value;
-  throw new Error("not implemented");
+/** Cursors only move forward, so a late or repeated confirmation can never rewind one. */
+export function advanceCursor(name: "watch" | "report", value: number): void {
+  ledger()
+    .prepare(
+      `INSERT INTO cursors (name, value) VALUES (?, ?)
+       ON CONFLICT (name) DO UPDATE SET value = max(value, excluded.value)`,
+    )
+    .run(name, value);
+}
+
+export function newestCheckpointAt(): Instant | null {
+  const row = ledger().prepare("SELECT max(at) AS at FROM checkpoints").get();
+  return row?.at == null ? null : (String(row.at) as Instant);
+}
+
+export function addCheckpoint(at: Instant, watch: number): void {
+  ledger().prepare("INSERT OR IGNORE INTO checkpoints (at, watch) VALUES (?, ?)").run(at, watch);
+}
+
+/** The watch cursor as it stood at the newest checkpoint at or before `at`, else the oldest one. */
+export function checkpointFor(at: Instant): number | null {
+  const row =
+    ledger()
+      .prepare("SELECT watch FROM checkpoints WHERE at <= ? ORDER BY at DESC LIMIT 1")
+      .get(at) ?? ledger().prepare("SELECT watch FROM checkpoints ORDER BY at LIMIT 1").get();
+  return row === undefined ? null : Number(row.watch);
 }
 
 /** BEGIN IMMEDIATE ... COMMIT around fn, ROLLBACK if it throws. */
 export function inTransaction<T>(fn: () => T): T {
-  void fn;
-  void path;
-  throw new Error("not implemented");
+  const database = ledger();
+  database.exec("BEGIN IMMEDIATE");
+  try {
+    const result = fn();
+    database.exec("COMMIT");
+    return result;
+  } catch (error) {
+    database.exec("ROLLBACK");
+    throw error;
+  }
 }

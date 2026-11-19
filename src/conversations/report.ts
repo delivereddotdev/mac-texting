@@ -11,18 +11,59 @@ import type { ConversationSummary, LedgerStatus, Report, Seq } from "./types.ts"
  * number and ignores attention ids it already has, so repeats are harmless.
  */
 export function buildReport(world: World, sinceSeq: Seq, limit: number): Report {
-  void world;
-  void sinceSeq;
-  void limit;
-  throw new Error("not implemented");
+  const changed = [...world.conversations.values()]
+    .filter((conv) => conv.updatedSeq > sinceSeq)
+    .sort((a, b) => a.updatedSeq - b.updatedSeq);
+  const page = changed.slice(0, limit);
+  const firstLeftOut = changed[limit];
+  const throughSeq = (
+    firstLeftOut === undefined ? world.lastSeq : firstLeftOut.updatedSeq - 1
+  ) as Seq;
+  return {
+    conversations: page.map(summarize),
+    attention: world.attention.filter((a) => a.seq > sinceSeq && a.seq <= throughSeq),
+    status: status(world),
+    throughSeq,
+  };
 }
 
 export function summarize(conv: Conversation): ConversationSummary {
-  void conv;
-  throw new Error("not implemented");
+  const pending: ConversationSummary["pending"] = [];
+  for (const send of conv.sends.values()) {
+    const state =
+      send.state.kind === "waiting" || send.state.kind === "retrying"
+        ? "waiting"
+        : send.state.kind === "sending" || send.state.kind === "unconfirmed"
+          ? send.state.kind
+          : null;
+    if (state !== null) pending.push({ sendId: send.id, text: send.text, state });
+  }
+  return {
+    handle: conv.handle,
+    leadIds: conv.leads.map((lead) => lead.id),
+    submittedAt: conv.openedAt,
+    siteLanguage: conv.siteLanguage,
+    greetedAt: conv.greetedAt,
+    floor: conv.floor,
+    lesson: conv.lesson,
+    transcript: [...conv.transcript],
+    pending,
+    flags: [...conv.flags],
+    updatedSeq: conv.updatedSeq,
+  };
 }
 
 export function status(world: World): LedgerStatus {
-  void world;
-  throw new Error("not implemented");
+  let open = 0;
+  let needsOperator = 0;
+  let oldestUngreeted: LedgerStatus["oldestUngreeted"] = null;
+  for (const conv of world.conversations.values()) {
+    if (conv.floor.holder === "nobody") continue;
+    open += 1;
+    if (conv.floor.holder === "operator") needsOperator += 1;
+    if (conv.greetedAt === null && (oldestUngreeted === null || conv.openedAt < oldestUngreeted)) {
+      oldestUngreeted = conv.openedAt;
+    }
+  }
+  return { pause: world.pause, open, needsOperator, oldestUngreeted };
 }

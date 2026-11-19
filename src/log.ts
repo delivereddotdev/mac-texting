@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { now } from "./clock.ts";
 import type { Brand } from "./primitives.ts";
 import type { LeadHandle } from "./conversations/index.ts";
 
@@ -19,17 +21,13 @@ export type Code = Brand<string, "Code">;
 export type LogField = number | boolean | null | Ref | Code;
 
 export function log(event: string, fields: Record<string, LogField> = {}): void {
-  void event;
-  void fields;
-  throw new Error("not implemented");
+  process.stdout.write(`${JSON.stringify({ at: now(), event, ...fields })}\n`);
 }
 
 export function ref(handle: LeadHandle): Ref {
-  void handle;
-  throw new Error("not implemented");
+  return `r-${createHash("sha256").update(handle).digest("hex").slice(0, 10)}` as Ref;
 }
 
 export function code(value: string | number): Code {
-  void value;
-  throw new Error("not implemented");
+  return String(value) as Code;
 }

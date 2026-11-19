@@ -63,9 +63,23 @@ export type SeenMessage = { handle: LeadHandle; guid: MessageGuid; at: Instant; 
   | { from: "this_account"; viaBusinessNumber: boolean | null }
 );
 
+/** An edit or unsend, seen in a lead's direct chat, of a row sent from Alex's account. */
+export type SeenChange = {
+  handle: LeadHandle;
+  guid: MessageGuid;
+  at: Instant;
+  change: "edited" | "unsent";
+};
+
 // ---------------------------------------------------------------------------------------------
 // Work the rules hand to the worker
 // ---------------------------------------------------------------------------------------------
+
+/**
+ * Read the lead's chat from just before the lead was submitted, so a parent's text that landed
+ * before the lead reached us is not lost. One per conversation; the greeting waits for it.
+ */
+export type CatchUpWork = { kind: "catch_up"; handle: LeadHandle; from: Instant };
 
 export type DecideWork = {
   kind: "decide";
@@ -79,15 +93,15 @@ export type DecideWork = {
 
 export type SendWork = { kind: "send"; sendId: SendId };
 
+/** A send that may have left but was never seen in the thread. Alex is asked to look. */
 export type HandToOperatorWork = {
   kind: "hand_to_operator";
   handle: LeadHandle;
-  why: "send_unconfirmed" | "send_failed" | "ai_unavailable";
-  sendId: SendId | null;
-  turn: Seq | null;
+  why: "send_unconfirmed";
+  sendId: SendId;
 };
 
-export type Work = DecideWork | SendWork | HandToOperatorWork;
+export type Work = CatchUpWork | DecideWork | SendWork | HandToOperatorWork;
 
 export type DecideResult =
   | { ok: true; decision: Decision; trace: Trace }
@@ -149,7 +163,7 @@ export type ConversationSummary = {
   leadIds: LeadId[];
   submittedAt: Instant;
   siteLanguage: LanguageTag;
-  /** When the first AI text was confirmed in the thread. The site's 5-minute watchdog reads it. */
+  /** When the first text from Alex's number (the AI's or Alex's own) was seen in the thread. The site's 5-minute watchdog reads it. */
   greetedAt: Instant | null;
   floor: Floor;
   lesson: LessonPlan | null;
@@ -176,7 +190,9 @@ export type Attention = {
     | { kind: "operator_took_over" }
     | { kind: "lead_again" }
     | { kind: "opted_out" }
-    | { kind: "hand_back_refused" };
+    | { kind: "hand_back_refused" }
+    /** The site sent a lead or command this service could not read. It was acked so it stops blocking the rest. */
+    | { kind: "rejected"; what: "lead" | "command"; id: string; problem: string };
 };
 
 export type LedgerStatus = {
