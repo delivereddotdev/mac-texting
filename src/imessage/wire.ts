@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { toInstant } from "../clock.ts";
+import { parseInstant } from "../clock.ts";
 import type {
   LeadHandle,
   MessageGuid,
@@ -70,7 +70,7 @@ export function gate(
       change: {
         handle,
         guid: guid as MessageGuid,
-        at: toInstant(unsent_at ?? edited_at ?? created_at),
+        at: parseInstant(unsent_at ?? edited_at ?? created_at),
         change: type,
       },
     };
@@ -80,7 +80,7 @@ export function gate(
   const content = Content.safeParse(message);
   if (!content.success) return { kind: "row", rowid: id, message: null };
   const { guid, is_from_me, text, created_at, destination_caller_id, attachments } = content.data;
-  const base = { handle, guid: guid as MessageGuid, at: toInstant(created_at), text };
+  const base = { handle, guid: guid as MessageGuid, at: parseInstant(created_at), text };
   return {
     kind: "row",
     rowid: id,

@@ -20,43 +20,25 @@
  *   8 survives restarts    ledger replay at boot, imsg resume cursor, in-doubt sends never resent
  */
 
-import { mkdirSync } from "node:fs";
-import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
-import { brainStatus } from "./brain/index.ts";
-import { checkAllConfig, storeConfig } from "./config.ts";
+import { checkKnowledge } from "./brain/index.ts";
+import { checkAllConfig } from "./config.ts";
 import { openConversations } from "./conversations/index.ts";
 import { startMessages } from "./imessage/index.ts";
 import { code, log } from "./log.ts";
 import { startSiteSync } from "./site/index.ts";
+import { holdSingleInstanceLock } from "./single-instance-lock.ts";
 import { codeVersion } from "./version.ts";
 import { startWorker } from "./worker.ts";
 
-let lock: DatabaseSync | null = null;
-
-function holdServiceLock(): void {
-  const { dataDir } = storeConfig();
-  mkdirSync(dataDir, { recursive: true });
-  const file = join(dataDir, "service.lock");
-  const db = new DatabaseSync(file);
-  try {
-    db.exec("PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE;");
-  } catch {
-    db.close();
-    throw new Error(`Another copy of the service is already running: it holds ${file}.`);
-  }
-  lock = db;
-}
-
 export async function main(): Promise<void> {
   checkAllConfig();
-  holdServiceLock();
+  const lock = holdSingleInstanceLock();
   openConversations();
-  brainStatus();
+  checkKnowledge();
   const messages = startMessages();
   const worker = startWorker();
   const site = startSiteSync();
-  log("started", { code: code(codeVersion()), locked: lock !== null });
+  log("started", { code: code(codeVersion()) });
 
   let stopping = false;
   const shutdown = async () => {
@@ -66,6 +48,7 @@ export async function main(): Promise<void> {
     await worker.stop();
     await site.stop();
     await messages.stop();
+    lock.release();
     process.exit(0);
   };
   process.on("SIGTERM", () => void shutdown());

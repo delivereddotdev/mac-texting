@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
 import { brainStatus, decide, type ConversationView } from "../src/brain/index.ts";
-import { toInstant } from "../src/clock.ts";
+import { parseInstant } from "../src/clock.ts";
 import type { LanguageTag } from "../src/primitives.ts";
 import { checkDecision, EvalCase } from "./checks.ts";
 
@@ -43,8 +43,8 @@ async function runCase(file: string): Promise<string[]> {
   const c = parsed.data;
   const view: ConversationView = {
     siteLanguage: c.siteLanguage as LanguageTag,
-    now: toInstant(c.now),
-    messages: c.transcript.map((m) => ({ ...m, at: toInstant(m.at) })),
+    now: parseInstant(c.now),
+    messages: c.transcript.map((m) => ({ ...m, at: parseInstant(m.at) })),
   };
   const runs = c.runs ?? 3;
   const failures: string[] = [];

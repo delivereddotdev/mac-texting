@@ -9,7 +9,7 @@
 import { now } from "../clock.ts";
 import type { Instant } from "../primitives.ts";
 import { codeVersion } from "../version.ts";
-import { greetingFor, knowledge } from "./knowledge.ts";
+import { greetingFor, knowledge, type Knowledge } from "./knowledge.ts";
 import { callModel } from "./openai.ts";
 import { buildRequest } from "./prompt.ts";
 import {
@@ -37,19 +37,12 @@ export async function decide(
       model,
       code: codeVersion(),
     });
-    let result: { decision: Decision; trace: Trace };
-    if (!needsModel(view)) {
-      const greeting = greetingFor(k, view.siteLanguage);
-      result = {
-        decision: Decision.parse({ kind: "say", text: greeting.text, language: greeting.language }),
-        trace: trace(null),
-      };
-    } else {
-      result = {
-        decision: await callModel(buildRequest(view, k), k.settings),
-        trace: trace(k.settings.model),
-      };
-    }
+    const result = needsModel(view)
+      ? {
+          decision: await callModel(buildRequest(view, k), k.settings),
+          trace: trace(k.settings.model),
+        }
+      : { decision: greeting(k, view), trace: trace(null) };
     lastOkAt = now();
     lastError = null;
     return result;
@@ -57,6 +50,15 @@ export async function decide(
     lastError = error instanceof Error ? error.message : String(error);
     throw error;
   }
+}
+
+/**
+ * The first text is the 5-minute promise, so it is the template for the site language: Alex's
+ * exact words, with no model call to wait on.
+ */
+function greeting(k: Knowledge, view: ConversationView): Decision {
+  const { text, language } = greetingFor(k, view.siteLanguage);
+  return Decision.parse({ kind: "say", text, language });
 }
 
 /** False for the greeting, which is a template. The worker never makes it wait behind a model call. */
@@ -71,6 +73,11 @@ export type BrainStatus = {
   lastOkAt: Instant | null;
   lastError: string | null;
 };
+
+/** Loads the knowledge and prompt files, so a broken knowledge folder stops the service at boot. */
+export function checkKnowledge(): void {
+  knowledge();
+}
 
 export function brainStatus(): BrainStatus {
   const k = knowledge();

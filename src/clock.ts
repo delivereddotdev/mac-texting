@@ -12,7 +12,7 @@ export function plusSeconds(instant: Instant, seconds: number): Instant {
   return new Date(Date.parse(instant) + seconds * 1000).toISOString() as Instant;
 }
 
-export function toInstant(text: string): Instant {
+export function parseInstant(text: string): Instant {
   const ms = Date.parse(text);
   if (Number.isNaN(ms)) throw new Error("not a time");
   return new Date(ms).toISOString() as Instant;

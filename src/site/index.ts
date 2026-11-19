@@ -6,7 +6,7 @@
 import { createHash } from "node:crypto";
 import type { z } from "zod";
 import { brainStatus } from "../brain/index.ts";
-import { now, toInstant } from "../clock.ts";
+import { now, parseInstant } from "../clock.ts";
 import { siteConfig } from "../config.ts";
 import {
   markReported,
@@ -180,13 +180,13 @@ function toLead(wire: WireLead): Lead {
     id: wire.id as LeadId,
     phone: wire.phone,
     language: wire.language as LanguageTag,
-    submittedAt: toInstant(wire.submittedAt),
+    submittedAt: parseInstant(wire.submittedAt),
     consent: wire.consent,
   };
 }
 
 function toCommand(wire: WireCommand): Command {
-  return { ...wire, id: wire.id as CommandId, issuedAt: toInstant(wire.issuedAt) };
+  return { ...wire, id: wire.id as CommandId, issuedAt: parseInstant(wire.issuedAt) };
 }
 
 function hasId(raw: unknown): raw is { id: string } {
