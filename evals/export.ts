@@ -3,7 +3,12 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Document } from "yaml";
-import { flaggedPhones, openConversations, transcriptFor } from "../src/conversations/index.ts";
+import {
+  flaggedPhones,
+  openConversations,
+  transcriptFor,
+  type TranscriptEntry,
+} from "../src/conversations/index.ts";
 
 export function exportCase(args: string[]): string[] {
   const outAt = args.indexOf("--out");
@@ -25,20 +30,19 @@ export function exportCase(args: string[]): string[] {
       const id = createHash("sha256").update(`${phone}|${flag.at}`).digest("hex").slice(0, 8);
       const file = join(out, `${flag.at.slice(0, 10)}-flag-${id}.yaml`);
       if (existsSync(file)) continue;
+      const turn = turnBefore(transcript, flag.at);
       const doc = new Document({
         about: "TODO: one sentence on what this case pins down.",
-        now: flag.at,
+        now: turn.now,
         siteLanguage,
-        transcript: transcript
-          .filter((entry) => entry.at <= flag.at)
-          .map((entry) => ({
-            from: entry.from,
-            at: entry.at,
-            text: entry.text,
-            ...(entry.from === "parent" && entry.attachments > 0
-              ? { attachments: entry.attachments }
-              : {}),
-          })),
+        transcript: turn.transcript.map((entry) => ({
+          from: entry.from,
+          at: entry.at,
+          text: entry.text,
+          ...(entry.from === "parent" && entry.attachments > 0
+            ? { attachments: entry.attachments }
+            : {}),
+        })),
         expect: { decision: "TODO", language: siteLanguage, judge: ["TODO"] },
       });
       doc.commentBefore = flag.note ? ` Alex's note: ${flag.note}` : " Exported without a note.";
@@ -48,6 +52,23 @@ export function exportCase(args: string[]): string[] {
     }
   }
   return written;
+}
+
+/**
+ * The turn that produced the AI's last reply at or before `at`: the transcript up to the parent's
+ * message that reply answered, and the time the reply was made. With no AI reply yet, everything
+ * up to `at`.
+ */
+function turnBefore(
+  transcript: TranscriptEntry[],
+  at: string,
+): { now: string; transcript: TranscriptEntry[] } {
+  const upToFlag = transcript.filter((entry) => entry.at <= at);
+  const reply = upToFlag.findLastIndex((entry) => entry.from === "ai");
+  if (reply === -1) return { now: at, transcript: upToFlag };
+  const asked = upToFlag.slice(0, reply);
+  const lastParent = asked.findLastIndex((entry) => entry.from === "parent");
+  return { now: upToFlag[reply]!.at, transcript: asked.slice(0, lastParent + 1) };
 }
 
 if (import.meta.main) {

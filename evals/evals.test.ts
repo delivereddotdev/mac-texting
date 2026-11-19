@@ -162,4 +162,76 @@ describe("exporting a flagged conversation", () => {
         .success,
     ).toBe(true);
   });
+
+  it("replays the turn that produced the flagged reply: it ends with the parent's message", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-20T00:30:00Z"));
+    try {
+      vi.resetModules();
+      const c = await import("../src/conversations/index.ts");
+      c.openConversations();
+      const phone = "+14695550134";
+      const trace = { knowledge: "k", prompt: "p", model: null, code: "c" };
+      const advance = (seconds: number) => vi.setSystemTime(new Date(Date.now() + seconds * 1000));
+      const aiSays = (text: string) => {
+        for (const w of c.due()) if (w.kind === "catch_up") c.recordCaughtUp(w);
+        const decide = c.due().find((w) => w.kind === "decide");
+        if (decide?.kind !== "decide") throw new Error("expected a decide job");
+        c.recordDecision(decide, {
+          ok: true,
+          decision: { kind: "say", text, language: "ko" },
+          trace,
+        } as never);
+        const send = c.due().find((w) => w.kind === "send");
+        if (send?.kind !== "send") throw new Error("expected a send job");
+        c.finishSend(c.beginSend(send)!, { kind: "sent", guid: `g-${text}` } as never);
+      };
+      let row = 10;
+      const parentSays = (text: string) =>
+        c.observeRow(++row, {
+          handle: phone,
+          guid: `p-${row}`,
+          at: new Date().toISOString(),
+          text,
+          from: "parent",
+          attachments: 0,
+        } as never);
+
+      c.recordLead({
+        id: "lead-1",
+        phone,
+        language: "ko",
+        submittedAt: new Date().toISOString(),
+        consent: "",
+      } as never);
+      aiSays("안녕하세요!");
+      advance(60);
+      parentSays("수업료가 얼마예요?");
+      advance(20);
+      aiSays("수업료는 50달러입니다.");
+      const badReplyAt = new Date().toISOString();
+      advance(30);
+      parentSays("네?");
+      advance(5);
+      c.recordCommand({
+        id: "cmd-1",
+        issuedAt: new Date().toISOString(),
+        kind: "flag",
+        phone,
+        note: "It quoted a price we don't have",
+      } as never);
+
+      const { exportCase } = await import("./export.ts");
+      const out = join(dir, "cases");
+      const [file] = exportCase(["--flagged", "--out", out]);
+      const saved = parse(readFileSync(file!, "utf8")) as { now: string; transcript: unknown[] };
+      expect(saved.transcript).toMatchObject([
+        { from: "ai", text: "안녕하세요!" },
+        { from: "parent", text: "수업료가 얼마예요?" },
+      ]);
+      expect(saved.now).toBe(badReplyAt);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
