@@ -19,7 +19,7 @@ export type ModelStandIn = {
 };
 
 export async function startModelStandIn(
-  respond: (body: ResponsesBody) => StandInReply,
+  respond: (body: ResponsesBody) => StandInReply | Promise<StandInReply>,
   port = 0,
 ): Promise<ModelStandIn> {
   const requests: ResponsesBody[] = [];
@@ -35,7 +35,7 @@ export async function startModelStandIn(
       return;
     }
     requests.push(body);
-    const reply = respond(body);
+    const reply = await respond(body);
     if ("status" in reply) {
       res.writeHead(reply.status, { "content-type": "application/json" });
       res.end(JSON.stringify({ error: { message: "stand-in failure", type: "server_error" } }));

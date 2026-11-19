@@ -38,7 +38,7 @@ export async function decide(
       code: codeVersion(),
     });
     let result: { decision: Decision; trace: Trace };
-    if (view.messages.length === 0) {
+    if (!needsModel(view)) {
       const greeting = greetingFor(k, view.siteLanguage);
       result = {
         decision: Decision.parse({ kind: "say", text: greeting.text, language: greeting.language }),
@@ -57,6 +57,11 @@ export async function decide(
     lastError = error instanceof Error ? error.message : String(error);
     throw error;
   }
+}
+
+/** False for the greeting, which is a template. The worker never makes it wait behind a model call. */
+export function needsModel(view: ConversationView): boolean {
+  return view.messages.length > 0;
 }
 
 export type BrainStatus = {
