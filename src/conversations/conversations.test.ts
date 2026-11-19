@@ -322,6 +322,17 @@ describe("Alex takes over", () => {
     expect(alerts()).toEqual(["info:operator_took_over"]);
   });
 
+  it("Alex typing the AI's earlier words days later is Alex, not an echo", () => {
+    c.recordLead(lead("lead-1"));
+    catchUp();
+    decideAndSay("See you Saturday!");
+    sendOnce(sent());
+    advance(3 * 24 * 3600);
+    fromOperatorAccount("See you Saturday!");
+    expect(conversation().floor).toMatchObject({ holder: "operator", why: "operator_wrote" });
+    expect(conversation().transcript.map((e) => e.from)).toEqual(["ai", "operator"]);
+  });
+
   it("a planned reply is cancelled when Alex writes before it goes out", () => {
     greeted();
     parentTexts("Can you do Sunday?");

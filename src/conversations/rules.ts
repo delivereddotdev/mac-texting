@@ -39,6 +39,8 @@ export const UNCONFIRMED_AFTER_SECONDS = 180;
 export const SEND_RETRY_SECONDS = [5, 15, 30, 60, 120] as const;
 /** Waits between failed model calls for one turn. Past the last one, Alex is told. */
 export const DECIDE_RETRY_SECONDS = [10, 30, 90] as const;
+/** An is_from_me row matches one of our sends by text only if it was written this soon after the attempt began. */
+export const ECHO_WINDOW_SECONDS = 60;
 /** Messages older than the lead by more than this are not part of the conversation (clock drift between Vercel and the Mac). */
 export const OPENED_GRACE_SECONDS = 60;
 /** A whole message, trimmed and lowercased, that means "stop texting me". */
@@ -109,7 +111,7 @@ export type SendState =
   | { kind: "sent"; guid: MessageGuid | null; at: Instant }
   | { kind: "cancelled"; why: "thread_moved_on" | "paused" }
   | { kind: "failed" }
-  | { kind: "unconfirmed" };
+  | { kind: "unconfirmed"; since: Instant };
 
 export type Entry = { seq: Seq; at: Instant; event: LedgerEvent };
 
@@ -484,15 +486,18 @@ function onUnconfirmed(world: World, entry: Entry, sendId: SendId): World {
   const conv = world.conversations.get(handleOfSend(sendId));
   const send = conv?.sends.get(sendId);
   if (conv === undefined || send?.state.kind !== "sending") return world;
-  const doubted = withEntry(withSend(conv, { ...send, state: { kind: "unconfirmed" } }), {
-    from: "ai",
-    at: send.state.since,
-    text: send.text,
-    guid: null,
-    sendId,
-    trace: send.trace,
-    confirmed: false,
-  });
+  const doubted = withEntry(
+    withSend(conv, { ...send, state: { kind: "unconfirmed", since: send.state.since } }),
+    {
+      from: "ai",
+      at: send.state.since,
+      text: send.text,
+      guid: null,
+      sendId,
+      trace: send.trace,
+      confirmed: false,
+    },
+  );
   const next = put(world, entry, {
     ...doubted,
     floor: holdUnlessClosed(doubted.floor, {
@@ -573,9 +578,9 @@ export function mayBegin(
 
 /**
  * Which of our sends is this is_from_me row? First by GUID among sent sends (a repeated echo),
- * then by text among sends that are sending, unconfirmed, or sent with no GUID yet. Text is
- * compared with sameText. A send that is waiting or retrying never matches: it has not left.
- * No match means Alex typed it.
+ * then by text among sends that are sending, unconfirmed, or sent with no GUID yet, when the row
+ * was written within ECHO_WINDOW_SECONDS of that send's attempt. Text is compared with sameText.
+ * A send that is waiting or retrying never matches: it has not left. No match means Alex typed it.
  */
 export function matchSend(
   conv: Conversation,
@@ -584,15 +589,29 @@ export function matchSend(
   const sends = [...conv.sends.values()];
   return (
     sends.find((s) => s.state.kind === "sent" && s.state.guid === message.guid) ??
-    sends.find(
-      (s) =>
-        (s.state.kind === "sending" ||
-          s.state.kind === "unconfirmed" ||
-          (s.state.kind === "sent" && s.state.guid === null)) &&
-        sameText(s.text, message.text),
-    ) ??
+    sends.find((s) => {
+      const began = attemptBeganIfUnmatched(s.state);
+      return (
+        began !== null &&
+        secondsBetween(began, message.at) <= ECHO_WINDOW_SECONDS &&
+        sameText(s.text, message.text)
+      );
+    }) ??
     null
   );
+}
+
+/** When the attempt began, for a send whose echo has not been matched by GUID yet. */
+function attemptBeganIfUnmatched(state: SendState): Instant | null {
+  switch (state.kind) {
+    case "sending":
+    case "unconfirmed":
+      return state.since;
+    case "sent":
+      return state.guid === null ? state.at : null;
+    default:
+      return null;
+  }
 }
 
 /** Unicode NFC, trimmed, inner whitespace runs collapsed. imsg's own receipt check is at least this loose. */
