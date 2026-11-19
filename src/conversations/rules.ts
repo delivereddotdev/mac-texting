@@ -443,6 +443,18 @@ function onSendResult(
         withSend(conv, { ...send, state: { ...state, doubt: outcome.detail } }),
       );
     case "not_sent": {
+      if (overtaken(world, conv, send)) {
+        const cancelled = withSend(conv, {
+          ...send,
+          state: { kind: "cancelled", why: "thread_moved_on" },
+        });
+        const owesAnswer =
+          world.pause === null && cancelled.floor.holder === "ai" && needsAnswer(cancelled);
+        return put(world, entry, {
+          ...cancelled,
+          owed: cancelled.owed ?? (owesAnswer ? owe(entry, 0) : null),
+        });
+      }
       if (outcome.retryable && attempt <= SEND_RETRY_SECONDS.length) {
         return put(
           world,
@@ -638,6 +650,10 @@ function interrupt(conv: Conversation, entry: Entry, floor: Floor): Conversation
     },
     "thread_moved_on",
   );
+}
+
+function overtaken(world: World, conv: Conversation, send: Send): boolean {
+  return Math.max(conv.lastInterruptSeq, world.lastPauseSeq) > send.decidedSeq;
 }
 
 function holdUnlessClosed(current: Floor, next: Floor): Floor {

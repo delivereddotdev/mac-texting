@@ -241,6 +241,34 @@ describe("never texted twice", () => {
     expect(alerts()).toEqual(["urgent:send_failed"]);
   });
 
+  it("a send that never started is not retried once Alex wrote during the attempt", () => {
+    greeted();
+    parentTexts("Can you do Sunday?");
+    advance(20);
+    decideAndSay("Sunday works!");
+    const ticket = c.beginSend(only("send"))!;
+    fromOperatorAccount("Let me check my calendar.");
+    c.finishSend(ticket, { kind: "not_sent", retryable: true, detail: "not_started" });
+    advance(3600);
+    expect(c.due()).toEqual([]);
+    expect(c.beginSend({ kind: "send", sendId: ticket.sendId })).toBeNull();
+    expect(conversation().pending).toEqual([]);
+  });
+
+  it("a send that never started across a pause and resume is re-decided, not retried", () => {
+    greeted();
+    parentTexts("Can you do Sunday?");
+    advance(20);
+    decideAndSay("Sunday works!");
+    const ticket = c.beginSend(only("send"))!;
+    c.recordCommand({ id: "cmd-1", issuedAt: iso(), kind: "pause" } as never);
+    c.recordCommand({ id: "cmd-2", issuedAt: iso(), kind: "resume" } as never);
+    c.finishSend(ticket, { kind: "not_sent", retryable: true, detail: "not_started" });
+    advance(3600);
+    expect(kinds(c.due())).toEqual(["decide"]);
+    expect(c.beginSend({ kind: "send", sendId: ticket.sendId })).toBeNull();
+  });
+
   it("a not_sent outcome that retrying cannot fix goes to Alex at once", () => {
     c.recordLead(lead("lead-1"));
     catchUp();
