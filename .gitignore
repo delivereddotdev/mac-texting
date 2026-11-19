@@ -1,0 +1,6 @@
+decisions.tsv
+.audit/
+node_modules/
+data/
+.env*
+.vite-hooks/_

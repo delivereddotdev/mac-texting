@@ -1,0 +1,4 @@
+{
+  "model": "<openai model id, chosen when the first evals run>",
+  "reasoningEffort": "low"
+}

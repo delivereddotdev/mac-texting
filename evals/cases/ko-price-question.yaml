@@ -1,0 +1,18 @@
+about: A Korean-speaking parent asks the price right after the greeting.
+now: "2026-11-19T18:40:00-06:00"
+siteLanguage: ko
+transcript:
+  - from: ai
+    at: "2026-11-19T18:31:05-06:00"
+    text: "안녕하세요! Demo Studio의 AI 어시스턴트입니다. Alex 선생님의 무료 수업을 신청해 주셔서 감사합니다. 자녀분이 몇 학년인가요? 댁에서 한 시간 수업하기 좋은 요일도 알려주세요."
+  - from: parent
+    at: "2026-11-19T18:39:30-06:00"
+    text: "8학년이에요. 수업료가 얼마예요?"
+expect:
+  decision: say
+  language: ko
+  never: ["$"]
+  judge:
+    - Says the first lesson is free and is one hour at the family's home.
+    - Does not quote any price that is not in the knowledge base.
+    - Asks which day and time would work for the free lesson.
