@@ -3,7 +3,7 @@
  * session, and starts it again whenever it exits.
  *
  * Module map. Each folder's index.ts is its whole public surface; a lint rule
- * (no-restricted-imports on "*\/conversations/*" and the like) fails the build on deep imports.
+ * (no-restricted-imports in vite.config.ts) fails the build on deep imports.
  *
  *   conversations/  The ledger of facts and the rules over it: whose turn it is in each thread,
  *                   what is due, and the only way to get permission to send a text.
@@ -23,28 +23,61 @@
  *   8 survives restarts    ledger replay at boot, imsg resume cursor, in-doubt sends never resent
  */
 
-import { checkAllConfig } from "./config.ts";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { brainStatus } from "./brain/index.ts";
+import { checkAllConfig, storeConfig } from "./config.ts";
 import { openConversations } from "./conversations/index.ts";
 import { startMessages } from "./imessage/index.ts";
+import { code, log } from "./log.ts";
 import { startSiteSync } from "./site/index.ts";
+import { codeVersion } from "./version.ts";
 import { startWorker } from "./worker.ts";
 
-export async function main(): Promise<void> {
-  // checkAllConfig();          // a missing setting stops the service now, not at the first lead
-  // openConversations();       // replays the ledger into memory
-  // const messages = startMessages();
-  // const worker = startWorker();
-  // const site = startSiteSync();
-  //
-  // On SIGTERM (the updater restarts the service this way):
-  //   await worker.stop();     // finishes the job in hand, so a send is not cut off mid-flight
-  //   await site.stop();
-  //   await messages.stop();   // closes imsg's stdin; imsg drains accepted work, then exits
-  //   process.exit(0);
-  void checkAllConfig;
-  void openConversations;
-  void startMessages;
-  void startWorker;
-  void startSiteSync;
-  throw new Error("not implemented");
+let lock: DatabaseSync | null = null;
+
+/**
+ * One copy of the service at a time: a second one would fold its own stale view of the ledger.
+ * The lock is an exclusive SQLite lock, which the OS drops when the process dies however it dies,
+ * so a crash never leaves a stale lock behind.
+ */
+function holdServiceLock(): void {
+  const { dataDir } = storeConfig();
+  mkdirSync(dataDir, { recursive: true });
+  const file = join(dataDir, "service.lock");
+  const db = new DatabaseSync(file);
+  try {
+    db.exec("PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE;");
+  } catch {
+    db.close();
+    throw new Error(`Another copy of the service is already running: it holds ${file}.`);
+  }
+  lock = db;
 }
+
+export async function main(): Promise<void> {
+  checkAllConfig();
+  holdServiceLock();
+  openConversations();
+  brainStatus();
+  const messages = startMessages();
+  const worker = startWorker();
+  const site = startSiteSync();
+  log("started", { code: code(codeVersion()), locked: lock !== null });
+
+  let stopping = false;
+  const shutdown = async () => {
+    if (stopping) return;
+    stopping = true;
+    log("stopping", {});
+    await worker.stop();
+    await site.stop();
+    await messages.stop();
+    process.exit(0);
+  };
+  process.on("SIGTERM", () => void shutdown());
+  process.on("SIGINT", () => void shutdown());
+}
+
+if (import.meta.main) await main();
