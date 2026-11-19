@@ -21,7 +21,7 @@ export type Code = Brand<string, "Code">;
 export type LogField = number | boolean | null | Ref | Code;
 
 export function log(event: string, fields: Record<string, LogField> = {}): void {
-  process.stdout.write(`${JSON.stringify({ at: now(), event, ...fields })}\n`);
+  console.log(JSON.stringify({ at: now(), event, ...fields }));
 }
 
 export function ref(handle: LeadHandle): Ref {
