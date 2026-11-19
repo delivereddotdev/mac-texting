@@ -2,15 +2,6 @@
 import { createInterface } from "node:readline";
 import { FakeMessages, type FakeRow, type SendBehavior } from "./messages-db.ts";
 
-/**
- * A fake `imsg rpc` for tests and for running the service by hand without a Mac's Messages.
- * It speaks the JSON-RPC that imsg's docs/rpc.md describes, over stdin and stdout, against the
- * pretend database in FAKE_IMSG_DB (see messages-db.ts). Like imsg, it rejects unknown or
- * mistyped params with -32602, so a request this service shapes wrongly fails here too.
- *
- *   initialize, status, watch.subscribe, watch.unsubscribe, messages.after, send
- */
-
 type Params = Record<string, unknown>;
 type Spec = Record<string, "int" | "string" | "bool" | "strings">;
 

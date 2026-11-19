@@ -9,17 +9,6 @@ import { startModelStandIn } from "./openai.ts";
 import { startDevSite } from "./site.ts";
 import { until } from "./until.ts";
 
-/**
- * The whole service, end to end: `node src/main.ts` as a real process, against the dev site,
- * the fake imsg and the OpenAI stand-in. `vp run e2e` runs it; it takes about two minutes,
- * because the service waits 20 s of parent silence before each reply and syncs every 15 s.
- *
- * It proves, in order: a second copy refuses to start; a new lead gets one greeting; a parent's
- * reply gets one answer; a text Alex types silences the AI; "Hand back" brings it back for one
- * answer; killing the service in the middle of a send and starting it again sends nothing twice;
- * the service's log holds no phone number or message text; SIGTERM stops it cleanly.
- */
-
 const REPO = fileURLToPath(new URL("..", import.meta.url));
 const PHONE = "+14695550134";
 const BUSINESS = "+14695550100";

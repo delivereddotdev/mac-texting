@@ -16,7 +16,6 @@ import { EvalCase } from "./checks.ts";
 const run = promisify(execFile);
 const RUNNER = join(import.meta.dirname, "run.ts");
 
-/** What a good model would answer to each saved case, keyed by the parent's last message. */
 const GOOD: Record<string, object> = {
   "8학년이에요. 수업료가 얼마예요?": {
     action: "say",

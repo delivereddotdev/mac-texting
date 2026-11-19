@@ -1,11 +1,4 @@
 /**
- * `vp run evals`: runs every saved conversation in evals/cases through brain.decide and checks
- * the decision. No Mac, no Messages, no ledger, no site. Needs OPENAI_API_KEY only.
- * `vp run evals -- ko-price` runs only the cases whose file name contains "ko-price".
- *
- * CI runs this on every pull request (the `evals` job), and main's branch protection should
- * require it. That is the gate: a knowledge or prompt change that breaks a case cannot merge.
- *
  * Output: one line per case ("pass", or "FAIL" with the failed checks and the reply), then the
  * knowledge and prompt versions tested, so the PR shows exactly what was checked.
  * Exit code 1 if any case fails any of its runs.
@@ -22,7 +15,6 @@ import { checkDecision, EvalCase } from "./checks.ts";
 
 const CASES = fileURLToPath(new URL("cases", import.meta.url));
 
-/** True when every run of every case passed. A case file that does not parse fails the run. */
 export async function runEvals(filters: string[] = []): Promise<boolean> {
   const files = readdirSync(CASES)
     .filter((f) => f.endsWith(".yaml") && filters.every((part) => f.includes(part)))

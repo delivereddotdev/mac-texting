@@ -13,7 +13,6 @@ import type {
  * Field meanings are from imsg docs/json.md and docs/rpc.md.
  */
 
-/** The fields of a Message that decide whether we may look at it. Nothing else is read first. */
 const Routing = z.object({
   id: z.number().int(),
   /** "edited" or "unsent" for changes to old rows. Absent for new rows. */
@@ -41,18 +40,12 @@ const Change = z.object({
 });
 
 export type Gated =
-  /** Not a new row, or one we cannot use. The cursor does not move. */
   | { kind: "skip" }
   /** A new row. `message` is null unless it is in a lead's direct chat. */
   | { kind: "row"; rowid: number; message: SeenMessage | null }
-  /** An edit or unsend, in a lead's direct chat, of a row sent from Alex's account. */
   | { kind: "change"; change: SeenChange };
 
 /**
- * The privacy gate. Every Message imsg reports, from the watch or from a catch-up read, passes
- * through here before anything else touches it, and nothing logs one. Only the routing fields
- * are read until the row is known to be in a lead's direct chat; only then is its content parsed.
- *
  * imsg's `participants` filter on watch.subscribe matches the sender, so it would drop our own
  * echoes and Alex's typed messages. That is why the filter is here and not in the subscription.
  */
@@ -110,15 +103,10 @@ export type RpcReply =
 const SendResult = z.object({ ok: z.literal(true), guid: z.string().optional() });
 const Delivery = z.object({ retry_safe: z.boolean(), disposition: z.string() });
 
-/** imsg's -32602: the request itself was wrong, so sending it again cannot help. */
 const INVALID_PARAMS = -32602;
 /** imsg's -32000: the server refused admission (too busy, or shutting down), so nothing ran. */
 const SERVER_BUSY = -32000;
 
-/**
- * imsg's answer to one `send`, in the three cases that change what we do next. Anything that
- * does not prove the text never left is `unknown`, which is never retried.
- */
 export function toSendOutcome(reply: RpcReply): SendOutcome {
   switch (reply.kind) {
     case "result": {
@@ -163,7 +151,6 @@ const Status = z.object({
   database: z.object({ ready: z.boolean(), error: z.string().optional() }),
 });
 
-/** initialize and status replies. Null when the reply is not a readable status. */
 export function readStatus(reply: RpcReply): { ready: boolean; error: string | null } | null {
   if (reply.kind !== "result") return null;
   const status = Status.safeParse(reply.result);

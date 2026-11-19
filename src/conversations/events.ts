@@ -76,7 +76,6 @@ export function keyOf(event: LedgerEvent): string {
   }
 }
 
-/** The conversation a fact belongs to, or null for service-wide facts (pause, resume, a rejected lead). */
 export function handleOf(event: LedgerEvent): LeadHandle | null {
   switch (event.kind) {
     case "lead":

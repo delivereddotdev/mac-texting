@@ -16,7 +16,6 @@ export type SiteConfig = {
 };
 
 export type MessagesConfig = {
-  /** Path to the imsg binary. Env TEXTING_IMSG_BIN. Tests and the dev setup point it at dev/fake-imsg.ts. */
   imsgBin: string;
   /** Alex's business number in E.164. Our texts must leave from it. Env TEXTING_BUSINESS_NUMBER. */
   businessNumber: string;
@@ -25,16 +24,13 @@ export type MessagesConfig = {
 export type BrainConfig = {
   /** Env OPENAI_API_KEY. */
   openaiApiKey: string;
-  /** Env OPENAI_BASE_URL. Unset in production; tests and the dev setup point it at a local stand-in. */
   openaiBaseUrl: string | undefined;
   /** The folder that holds knowledge/ and prompt/. Env TEXTING_ROOT, default the repo root. */
   root: string;
-  /** Where the full text of each knowledge and prompt version is kept: <TEXTING_DATA_DIR>/versions, or null when no data dir is set (evals). */
   versionsDir: string | null;
 };
 
 export type StoreConfig = {
-  /** Where the ledger, the service lock and the saved knowledge versions live. Env TEXTING_DATA_DIR. */
   dataDir: string;
 };
 

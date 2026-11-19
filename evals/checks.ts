@@ -39,7 +39,6 @@ export const EvalCase = z.object({
 });
 export type EvalCase = z.infer<typeof EvalCase>;
 
-/** Scripts a language can be told apart by. Any language not listed is left to the judge. */
 const SCRIPTS: Record<string, { has: RegExp; lacks?: RegExp }> = {
   zh: {
     has: /\p{Script=Han}/u,
@@ -64,13 +63,6 @@ const Verdicts = z.object({
   ),
 });
 
-/**
- * Deterministic checks first (kind, language by Unicode script where it can tell, `never`
- * substrings), then one judge call that grades the reply against each `judge` sentence and
- * returns pass or fail with a reason per sentence. The judge model is set in
- * evals/settings.json, not prompt/, so changing it does not change the prompt version.
- * Returns the list of failures; empty means pass.
- */
 export async function checkDecision(
   expect: EvalCase["expect"],
   decision: Decision,

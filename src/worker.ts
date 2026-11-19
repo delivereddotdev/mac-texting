@@ -33,7 +33,6 @@ async function tryDecide(view: ConversationView): Promise<DecideResult> {
   }
 }
 
-/** Calls workOnce every second. stop() lets the job in hand finish, so a send is not cut off. */
 export function startWorker(): Stoppable {
   stopping = false;
   let timer: NodeJS.Timeout | undefined;

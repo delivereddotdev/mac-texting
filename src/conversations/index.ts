@@ -6,12 +6,6 @@
  * rules.apply, kept in memory and rebuilt at boot. Every fact carries an idempotency key, so
  * recording anything twice is a no-op. That one mechanism is what makes crashes, replays,
  * duplicate leads and re-sent commands harmless.
- *
- * Callers, and the verbs each one uses:
- *   imessage   leadHandleFor, observeRow, observeChange, watchResumePoint, catchUpStart
- *   site       recordLead, recordCommand, recordRejected, nextReport, markReported
- *   worker     due, recordCaughtUp, recordDecision, beginSend, finishSend, handToOperator
- *   evals      transcriptFor, flaggedPhones
  */
 
 import { join } from "node:path";
@@ -79,7 +73,6 @@ export type {
   Work,
 } from "./types.ts";
 
-/** How often the watch cursor is checkpointed against the clock, for catching up new leads. */
 const CHECKPOINT_EVERY_SECONDS = 60;
 
 /** The folded state. Module-private; changed only by record(). */
@@ -93,7 +86,6 @@ export function openConversations(): void {
   world = folded;
 }
 
-/** The single write path inside this module. */
 function record(event: LedgerEvent): Seq | null {
   if (!admits(world, event)) return null;
   const at = now();
@@ -132,7 +124,6 @@ export function observeRow(rowid: number, message: SeenMessage | null): void {
   });
 }
 
-/** An edit or unsend in a lead's chat. Only one of the AI's own texts is stored; it means Alex stepped in. */
 export function observeChange(change: SeenChange): void {
   record({ kind: "message_changed", change });
 }
@@ -159,7 +150,6 @@ export function recordCommand(command: Command): void {
   record({ kind: "command", command });
 }
 
-/** A lead or command the site sent that could not be read. Stored so Alex is told once. */
 export function recordRejected(what: "lead" | "command", id: string, problem: string): void {
   record({ kind: "rejected", what, id, problem });
 }
@@ -178,7 +168,6 @@ export function markReported(through: Seq): void {
 // Worker side
 // ---------------------------------------------------------------------------------------------
 
-/** What should happen now. */
 export function due(): Work[] {
   return dueIn(world, now());
 }
@@ -187,12 +176,6 @@ export function recordCaughtUp(work: CatchUpWork): void {
   record({ kind: "caught_up", handle: work.handle });
 }
 
-/**
- * ok    -> record decided { turn, basis, decision, trace }. A second decision for the same turn
- *          collides on its key and is dropped, so a crash between the model call and this
- *          record costs at most one repeated model call, never a second text.
- * error -> record decide_failed for the turn's next attempt.
- */
 export function recordDecision(work: DecideWork, result: DecideResult): void {
   if (result.ok) {
     record({
@@ -263,7 +246,6 @@ export function transcriptFor(phone: string): {
   };
 }
 
-/** Numbers of every conversation Alex flagged on the admin page. */
 export function flaggedPhones(): string[] {
   return [...world.conversations.values()]
     .filter((conv) => conv.flags.length > 0)

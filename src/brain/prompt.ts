@@ -17,7 +17,6 @@ const CENTRAL_TIME = new Intl.DateTimeFormat("en-US", {
   minute: "2-digit",
 });
 
-/** "Thursday, Nov 19, 2026, 6:40 PM", built from parts so it reads the same on every ICU version. */
 function spokenTime(instant: string): string {
   const part = (type: Intl.DateTimeFormatPartTypes) =>
     CENTRAL_TIME.formatToParts(new Date(instant)).find((p) => p.type === type)?.value ?? "";

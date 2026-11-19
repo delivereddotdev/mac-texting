@@ -1,32 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 
-/**
- * A pretend Messages database for the fake imsg (dev/fake-imsg.ts): one JSON line per event,
- * only ever appended, so the fake and a test or script can write to it at once without losing
- * a line. A row's id is 1000 plus its position among the row lines, like a chat.db ROWID.
- *
- *   { "row": {...} }                  a new message, inbound or from Alex's account
- *   { "change": { guid, type, text } } an edit or unsend of an earlier row
- *   { "plan": "<send behavior>" }     how the next send behaves (see SendBehavior)
- *   { "used": <line> }                the fake used the plan on that line
- *   { "database": "ready" | "unavailable" }
- */
-
 export type SendBehavior =
-  /** The text goes out and imsg confirms it. The default when no plan is waiting. */
   | "deliver"
-  /** The text goes out but imsg cannot confirm it: -32001 may_have_completed. */
   | "deliver_unconfirmed"
-  /** imsg proves the text never left: not_started, retry_safe. */
   | "not_started"
-  /** The text goes out, then imsg never answers. For killing the service mid-send. */
   | "deliver_then_hang"
-  /** The text goes out and imsg says it is still in flight, which blocks its send lane until restart. */
   | "still_in_flight"
-  /** The text goes out from a number other than the business number. */
   | "deliver_from_other_number"
-  /** The fake imsg process exits instead of answering. */
   | "crash";
 
 export type FakeRow = {
@@ -69,7 +50,6 @@ export type Snapshot = {
 
 export class FakeMessages {
   readonly file: string;
-  /** Alex's business number: the account our texts and Alex's typing come from. */
   readonly account: string;
 
   constructor(file: string, account = "+14695550100") {
@@ -89,7 +69,6 @@ export class FakeMessages {
     });
   }
 
-  /** Alex typing on his iPhone in the thread with `to`. */
   operatorTypes(to: string, text: string): string {
     return this.#addRow({
       participants: [to],
@@ -102,7 +81,6 @@ export class FakeMessages {
     });
   }
 
-  /** A message in one of Alex's other chats. */
   otherChat(participants: string[], text: string, isFromMe = false): string {
     return this.#addRow({
       participants,
@@ -114,7 +92,6 @@ export class FakeMessages {
     });
   }
 
-  /** Writes the row our send produced. Used by the fake imsg. */
   sent(to: string, text: string, from = this.account): FakeRow {
     const guid = this.#addRow({
       participants: [to],
@@ -146,7 +123,6 @@ export class FakeMessages {
     this.#append({ database: ready ? "ready" : "unavailable" });
   }
 
-  /** Rows sent from Alex's account to `phone`, which is every text the parent received from his number. */
   textsTo(phone: string): string[] {
     return this.read()
       .rows.filter((r) => r.is_from_me && r.participants[0] === phone && !r.is_group)

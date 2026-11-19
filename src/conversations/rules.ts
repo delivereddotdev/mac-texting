@@ -59,7 +59,6 @@ export const OPT_OUT_WORDS: ReadonlySet<string> = new Set([
 export type World = {
   readonly lastSeq: Seq;
   readonly pause: Pause | null;
-  /** Seq of the newest pause. A decision based on the thread before it is never sent. */
   readonly lastPauseSeq: Seq;
   readonly conversations: ReadonlyMap<LeadHandle, Conversation>;
   /** Everything Alex should hear about, in seq order. Rebuilt with the rest at boot. */
@@ -72,10 +71,8 @@ export type Conversation = {
   /** The first lead's submit time. Older messages in that chat are not ours to read. */
   readonly openedAt: Instant;
   readonly siteLanguage: LanguageTag;
-  /** False until the chat has been read from just before the lead. The greeting waits for it. */
   readonly caughtUp: boolean;
   readonly floor: Floor;
-  /** In time order, by each message's own time. */
   readonly transcript: readonly TranscriptEntry[];
   /** The turn the AI must answer, named by the seq of the fact that created the duty. */
   readonly owed: Owed | null;
@@ -90,9 +87,7 @@ export type Conversation = {
 
 export type Owed = {
   readonly turn: Seq;
-  /** When the duty arose, on the app clock. */
   readonly since: Instant;
-  /** Seconds to wait after `since` before deciding: the quiet window after a parent's text, else 0. */
   readonly wait: number;
   readonly failures: number;
   readonly lastFailureAt: Instant | null;
@@ -107,12 +102,6 @@ export type Send = {
   readonly state: SendState;
 };
 
-/**
- * One text's life. The only states from which an attempt may start are "waiting" and
- * "retrying", and "retrying" is reachable only from a not_sent outcome. Nothing leads from
- * "sending" back to an attempt, which is how an uncertain send is never repeated. A text that
- * has not started yet is cancelled the moment the thread moves on or the service is paused.
- */
 export type SendState =
   | { kind: "waiting" }
   | { kind: "retrying"; attempts: number; lastAt: Instant }
@@ -137,11 +126,6 @@ export function emptyWorld(): World {
 /**
  * Should this fact be stored at all? Checked before the insert, so facts that are not part of a
  * conversation never reach the ledger file.
- *
- *   message          only if its conversation exists and it is no older than the lead, less the grace.
- *                    (A lead who already texts Alex personally: their older history is never stored.)
- *   message_changed  only an edit or unsend of one of the AI's own texts.
- *   all else         yes. Commands for unknown numbers are stored so they are acked, and have no effect.
  */
 export function admits(world: World, event: LedgerEvent): boolean {
   switch (event.kind) {
@@ -164,7 +148,6 @@ export function admits(world: World, event: LedgerEvent): boolean {
   }
 }
 
-/** The fold. Returns the next world; never mutates the old one. */
 export function apply(world: World, entry: Entry): World {
   return { ...applyEvent(world, entry), lastSeq: entry.seq };
 }
@@ -344,7 +327,6 @@ function onOwnAccountText(
   return attend(paused, entry, "urgent", conv.handle, { kind: "wrong_number_paused" });
 }
 
-/** Only Alex's own devices can edit or unsend the AI's text, so this is Alex stepping in. */
 function onChange(world: World, entry: Entry, change: SeenChange): World {
   const conv = world.conversations.get(change.handle);
   if (conv === undefined) return world;
@@ -486,7 +468,6 @@ function onSendResult(
   }
 }
 
-/** The send may have reached the parent. It counts as said, and Alex is asked to look. */
 function onUnconfirmed(world: World, entry: Entry, sendId: SendId): World {
   const conv = world.conversations.get(handleOfSend(sendId));
   const send = conv?.sends.get(sendId);
@@ -514,12 +495,6 @@ function onUnconfirmed(world: World, entry: Entry, sendId: SendId): World {
 
 /**
  * Work that should happen now. Pure; index.ts passes the clock.
- *
- * Sends come first in each thread: a waiting one goes out, a retry goes out once its wait is
- * over, and one stuck in "sending" past UNCONFIRMED_AFTER_SECONDS is handed to Alex. A thread
- * with any text in hand gets no new decision (one text at a time per thread). Otherwise a
- * thread whose floor is the AI's, with a turn owed, is decided once the quiet window and any
- * model back-off have passed. While paused, nothing new starts.
  */
 export function due(world: World, now: Instant): Work[] {
   const work: Work[] = [];
@@ -574,11 +549,6 @@ export function due(world: World, now: Instant): Work[] {
   return work;
 }
 
-/**
- * May this send start an attempt now? Called by beginSend in the same synchronous step as the
- * insert of the attempt, so nothing can change in between. Plans the thread has moved past are
- * already cancelled by the fold, so the state alone answers, plus "never while paused".
- */
 export function mayBegin(
   world: World,
   sendId: SendId,
@@ -619,11 +589,6 @@ export function sameText(a: string, b: string): boolean {
   return norm(a) === norm(b);
 }
 
-/**
- * Does the AI owe an answer after a hand-back or resume? Yes when nobody has written yet (the
- * greeting) or the parent wrote last. No while one of the AI's texts is in hand, and no when the
- * AI or Alex wrote last: then it waits for the parent.
- */
 export function needsAnswer(conv: Conversation): boolean {
   for (const send of conv.sends.values()) {
     if (send.state.kind === "waiting" || send.state.kind === "retrying") return false;
@@ -663,7 +628,6 @@ function canStart(state: SendState): boolean {
   return state.kind === "waiting" || state.kind === "retrying";
 }
 
-/** Alex (or the parent opting out) moved the thread on: nothing planned before now may go out. */
 function interrupt(conv: Conversation, entry: Entry, floor: Floor): Conversation {
   return cancelPlanned(
     {
@@ -676,7 +640,6 @@ function interrupt(conv: Conversation, entry: Entry, floor: Floor): Conversation
   );
 }
 
-/** A thread closed by an arranged lesson or an opt-out stays closed until Alex hands it back. */
 function holdUnlessClosed(current: Floor, next: Floor): Floor {
   return current.holder === "nobody" ? current : next;
 }
@@ -718,7 +681,6 @@ function withSend(conv: Conversation, send: Send): Conversation {
   return { ...conv, sends };
 }
 
-/** Inserts by the message's own time, so a text sent before a parent's reply reads before it. */
 function withEntry(conv: Conversation, entry: TranscriptEntry): Conversation {
   const transcript = [...conv.transcript];
   let index = transcript.length;

@@ -26,12 +26,6 @@ export type { ConversationView, KnowledgeVersion, PromptVersion } from "./types.
 let lastOkAt: Instant | null = null;
 let lastError: string | null = null;
 
-/**
- * With no messages yet, the answer is the greeting template for the site language, with no
- * model call: the first text is the 5-minute promise, so it must not wait on OpenAI, and its
- * exact words are Alex's. Otherwise the model decides. Throws when the model fails; the worker
- * records that and the rules back off and retry.
- */
 export async function decide(
   view: ConversationView,
 ): Promise<{ decision: Decision; trace: Trace }> {
@@ -73,7 +67,6 @@ export type BrainStatus = {
   lastError: string | null;
 };
 
-/** For the site's health block. Loads the knowledge, so a broken knowledge folder fails at boot. */
 export function brainStatus(): BrainStatus {
   const k = knowledge();
   return {

@@ -1,14 +1,6 @@
 import { createServer, type IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
 
-/**
- * A stand-in for the OpenAI Responses API on localhost. It answers POST /v1/responses the way
- * the real API does for a structured-output request: a completed response whose one message
- * holds the JSON text. Tests, the evals runner's test and the end-to-end script point
- * OPENAI_BASE_URL at it. `node dev/openai.ts` runs it with canned replies for running the
- * service by hand.
- */
-
 export type ResponsesBody = {
   model: string;
   instructions?: string;
@@ -18,7 +10,6 @@ export type ResponsesBody = {
   store?: boolean;
 };
 
-/** What the model "says": a JSON value for the requested format, or an HTTP failure. */
 export type StandInReply = { json: unknown } | { status: number };
 
 export type ModelStandIn = {
@@ -85,7 +76,6 @@ export async function startModelStandIn(
   };
 }
 
-/** A friendly reply in English to any decision, and a pass on every statement a judge is shown. */
 export function cannedReply(body: ResponsesBody): StandInReply {
   if (body.text.format.name === "verdicts") {
     const count = (body.input[0]?.content.match(/^\d+\. /gm) ?? []).length;

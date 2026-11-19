@@ -9,10 +9,6 @@ import type { Seq } from "./types.ts";
  * The ledger file. SQLite through node:sqlite (DatabaseSync), private to the conversations
  * module; nothing else opens it. Synchronous calls on Node's one thread mean a check in rules
  * and the insert that follows it cannot interleave with another fact.
- *
- * Three tables. Conversation state is not a table; it is derived, so it cannot drift from the
- * facts. `checkpoints` maps a time to the watch cursor at that time, so the chat of a new lead
- * can be read from just before the lead was submitted without scanning Alex's whole history.
  */
 const SCHEMA = `
   PRAGMA journal_mode = WAL;
@@ -81,7 +77,6 @@ export function cursor(name: "watch" | "report"): number | null {
   return row === undefined ? null : Number(row.value);
 }
 
-/** Cursors only move forward, so a late or repeated confirmation can never rewind one. */
 export function advanceCursor(name: "watch" | "report", value: number): void {
   ledger()
     .prepare(
@@ -100,7 +95,6 @@ export function addCheckpoint(at: Instant, watch: number): void {
   ledger().prepare("INSERT OR IGNORE INTO checkpoints (at, watch) VALUES (?, ?)").run(at, watch);
 }
 
-/** The watch cursor as it stood at the newest checkpoint at or before `at`, else the oldest one. */
 export function checkpointFor(at: Instant): number | null {
   const row =
     ledger()

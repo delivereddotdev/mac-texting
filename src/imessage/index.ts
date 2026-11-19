@@ -1,9 +1,5 @@
 /**
  * iMessage, through one supervised `imsg rpc` child.
- *
- * Owns everything about imsg: starting and restarting the child, the watch subscription and its
- * resume cursor, the privacy gate on incoming rows, and turning send replies into outcomes.
- * Lead rows go straight into conversations; nothing else in the service sees imsg.
  */
 
 import { now } from "../clock.ts";
@@ -63,13 +59,6 @@ let status: MessagesStatus = {
 
 /**
  * Starts the child and keeps it alive.
- *
- *   on start:  initialize, then watch.subscribe from watchResumePoint() (omitted on the first
- *              run, which means "from the newest row")
- *   "message": gate() it, then observeRow or observeChange
- *   "watch.overflow": resubscribe from resume_after_rowid (replays are deduped by the ledger)
- *   every 60 s: status; if the database came back, subscribe again
- *   on exit:   restart after 1 s, doubling to 60 s
  */
 export function startMessages(): Stoppable {
   stopping = false;
@@ -168,11 +157,6 @@ function admit(message: unknown): void {
   else if (gated.kind === "change") observeChange(gated.change);
 }
 
-/**
- * Sends one attempt. Only a ticket from conversations.beginSend is accepted, so the attempt is
- * already on disk and ticket.to is a lead. Never sends blind: without the watch we could not
- * see Alex take over, or the echo, so the attempt is refused as never started.
- */
 export async function send(ticket: SendTicket): Promise<SendOutcome> {
   const imsg = child;
   if (imsg === null || !status.watching || status.database !== "ready") {
@@ -197,11 +181,6 @@ export async function send(ticket: SendTicket): Promise<SendOutcome> {
   return outcome;
 }
 
-/**
- * Reads a new lead's chat from the checkpoint before the lead, through the same gate as the
- * watch, so a parent's text that landed before their lead reached us is not lost. True when
- * done; false when imsg cannot be read right now, and the worker tries again.
- */
 export async function catchUp(work: CatchUpWork): Promise<boolean> {
   const imsg = child;
   if (imsg === null || !status.watching) return false;

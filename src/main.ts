@@ -2,9 +2,6 @@
  * The Demo Studio texting service. launchd starts this file on the Mac Mini, in Alex's login
  * session, and starts it again whenever it exits.
  *
- * Module map. Each folder's index.ts is its whole public surface; a lint rule
- * (no-restricted-imports in vite.config.ts) fails the build on deep imports.
- *
  *   conversations/  The ledger of facts and the rules over it: whose turn it is in each thread,
  *                   what is due, and the only way to get permission to send a text.
  *   brain/          What to say. Knowledge files, prompt files, OpenAI. Evals call it directly.
@@ -37,11 +34,6 @@ import { startWorker } from "./worker.ts";
 
 let lock: DatabaseSync | null = null;
 
-/**
- * One copy of the service at a time: a second one would fold its own stale view of the ledger.
- * The lock is an exclusive SQLite lock, which the OS drops when the process dies however it dies,
- * so a crash never leaves a stale lock behind.
- */
 function holdServiceLock(): void {
   const { dataDir } = storeConfig();
   mkdirSync(dataDir, { recursive: true });

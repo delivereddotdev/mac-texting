@@ -5,11 +5,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import { startDevSite, type DevSite } from "../../dev/site.ts";
 import { Decision, Trace } from "../brain/index.ts";
 
-/**
- * site.syncOnce against the dev site (dev/site.ts): a real HTTP server that implements the
- * website's half of the contract and validates every request against contract.ts.
- */
-
 type Conversations = typeof import("../conversations/index.ts");
 type Site = typeof import("./index.ts");
 

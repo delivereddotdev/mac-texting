@@ -48,11 +48,6 @@ const REQUEST_TIMEOUT_MS = 20_000;
 const toAck = { leads: new Set<string>(), commands: new Set<string>() };
 const startedAt = now();
 
-/**
- * Runs syncOnce every 15 s, one at a time. On failure waits 15, 30, then 60 s.
- * Nothing here alerts about the site being unreachable: the site's own watchdog notices the
- * missing heartbeat and tells Alex, which works even when the Mac Mini is off.
- */
 export function startSiteSync(): Stoppable {
   let stopped = false;
   let failures = 0;
@@ -83,10 +78,6 @@ export function startSiteSync(): Stoppable {
   };
 }
 
-/**
- * Inbox first, because leads carry the 5-minute promise; then the report, which is also the
- * heartbeat. Each runs even if the other fails, so a bad report never stops lead intake.
- */
 export async function syncOnce(): Promise<void> {
   let failure: unknown = null;
   try {
@@ -204,7 +195,6 @@ function hasId(raw: unknown): raw is { id: string } {
   );
 }
 
-/** The site's id, or a stable stand-in for an item so broken it has none. */
 function idOf(raw: unknown): string {
   if (hasId(raw)) return raw.id;
   return `unreadable-${createHash("sha256")
@@ -262,7 +252,6 @@ function toWireAlert(attention: Attention): WireAlert {
   };
 }
 
-/** "+14695550134" as "+1 469-555-0134"; other countries as they are. */
 function spoken(phone: string | null): string {
   if (phone === null) return "a parent";
   const us = /^\+1(\d{3})(\d{3})(\d{4})$/.exec(phone);
@@ -273,7 +262,6 @@ function quoted(text: string): string {
   return text.length > 60 ? `"${text.slice(0, 57)}..."` : `"${text}"`;
 }
 
-/** The push text Alex reads on his lock screen. Plain English, names the parent's number and what to do. */
 function alertText(attention: Attention): string {
   const who = spoken(attention.handle);
   const { what } = attention;

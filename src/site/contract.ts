@@ -64,10 +64,6 @@ export const InboxResponse = z.object({
   commands: z.array(WireCommand),
 });
 
-/**
- * How the service reads an inbox response: the envelope strictly, each lead and command one at a
- * time, so one the service cannot read is acked and raised to Alex instead of blocking the rest.
- */
 export const InboxEnvelope = z.object({
   contract: z.literal(CONTRACT_VERSION),
   leads: z.array(z.unknown()),
@@ -179,7 +175,6 @@ export type WireAlert = z.infer<typeof WireAlert>;
 export type WireHealth = z.infer<typeof WireHealth>;
 export type ReportRequest = z.infer<typeof ReportRequest>;
 
-/** Every schema the site checks its handlers against, as JSON Schema. */
 export function contractSchema(): Record<string, unknown> {
   return {
     contract: CONTRACT_VERSION,

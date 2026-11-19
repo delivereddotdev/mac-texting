@@ -8,11 +8,6 @@ import { Decision, Trace } from "../brain/index.ts";
 import type { Lead, SendTicket } from "../conversations/index.ts";
 import type { Stoppable } from "../primitives.ts";
 
-/**
- * imessage against the fake imsg executable (dev/fake-imsg.ts), a real child process speaking
- * imsg's JSON-RPC, with conversations on a real ledger in a temp dir.
- */
-
 type Conversations = typeof import("../conversations/index.ts");
 type Messages = typeof import("./index.ts");
 
@@ -78,7 +73,6 @@ function floor() {
   return c.nextReport(100).conversations.find((s) => s.handle === PHONE)?.floor;
 }
 
-/** A lead whose greeting is decided and whose send attempt is on disk. */
 function ticketFor(text: string): SendTicket {
   addLead();
   for (const w of c.due()) if (w.kind === "catch_up") c.recordCaughtUp(w);

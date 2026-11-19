@@ -14,9 +14,6 @@ import type { KnowledgeVersion, PromptVersion } from "./types.ts";
  * to <dataDir>/versions/<version>.json (written to a temp name, then renamed; skipped if it
  * exists). With that, a reply from March can be traced to the exact words it was built from.
  *
- * The service loads once at boot. A knowledge change reaches the Mac by copying the repo and
- * restarting the service, so there is one way to load and no reload path to get wrong.
- *
  * Layout, checked at load (a broken layout throws, which fails evals in CI before it can ship):
  *   knowledge/README.md         for people; not sent to the model
  *   knowledge/greetings/en.md   required. The first text when the site language has no file.

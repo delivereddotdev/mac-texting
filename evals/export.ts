@@ -1,15 +1,3 @@
-/**
- * `vp run export-case -- +14695550134` on the Mac Mini, or `-- --flagged` for every
- * conversation Alex flagged on the admin page. `--out <dir>` writes somewhere other than
- * evals/cases.
- *
- * Writes evals/cases/<date>-flag-<id>.yaml from the ledger: the transcript up to the flagged
- * moment (or the end), siteLanguage, now, and an `expect` block of TODO values with Alex's note
- * as a comment. The TODOs do not parse as a case, so the evals fail until an agent fills them
- * in. The phone number is never written. The agent then fixes the knowledge or prompt and opens
- * a PR; CI runs the new case with all the others.
- */
-
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -17,7 +5,6 @@ import { fileURLToPath } from "node:url";
 import { Document } from "yaml";
 import { flaggedPhones, openConversations, transcriptFor } from "../src/conversations/index.ts";
 
-/** Returns the paths written. A case already exported is left as it is. */
 export function exportCase(args: string[]): string[] {
   const outAt = args.indexOf("--out");
   const out =

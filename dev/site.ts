@@ -11,31 +11,11 @@ import {
   type WireHealth,
 } from "../src/site/contract.ts";
 
-/**
- * A stand-in for the website's half of the contract (src/site/contract.ts), so the service can
- * run end to end before the real site exists. It stores leads and Alex's commands, hands them out
- * on /api/texting/inbox until acked, and keeps what /api/texting/report sends: conversations by
- * phone, alerts by id (an urgent one is "pushed" once), and health with its arrival time. It
- * checks every request against the contract's schemas, so a report the real site would reject
- * fails here too.
- *
- *   vp run dev-site -- serve [--port 8787] [--state data/dev-site.json]
- *   vp run dev-site -- add-lead +14695550134 [ko]
- *   vp run dev-site -- pause | resume
- *   vp run dev-site -- take-over +14695550134 | hand-back +14695550134
- *   vp run dev-site -- flag +14695550134 "the price it gave was wrong"
- *   vp run dev-site -- show
- *
- * The secret is TEXTING_SITE_SECRET (default "dev-secret"). The commands reach a running server at
- * DEV_SITE_URL (default http://127.0.0.1:8787).
- */
-
 export type DevSiteState = {
   leads: Array<{ lead: unknown; takenAt: string | null }>;
   commands: Array<{ command: unknown; takenAt: string | null }>;
   conversations: Record<string, WireConversation>;
   alerts: Record<string, WireAlert>;
-  /** Texts of urgent alerts, in the order they were pushed to Alex's phone. */
   pushes: string[];
   health: WireHealth | null;
   lastReportAt: string | null;
@@ -53,10 +33,8 @@ export type DevSite = {
   url: string;
   state(): DevSiteState;
   addLead(phone: string, language?: string): string;
-  /** A lead exactly as given, to test what the service does with one it cannot read. */
   addRawLead(lead: unknown): void;
   command(command: AlexCommand): string;
-  /** What the site's own every-minute watchdog would push to Alex right now. */
   watchdog(): string[];
   close(): Promise<void>;
 };

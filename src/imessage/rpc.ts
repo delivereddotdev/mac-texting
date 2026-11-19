@@ -56,11 +56,6 @@ export class ImsgChild {
     });
   }
 
-  /**
-   * Writes one request and waits for its reply. If the child exits or the time runs out first:
-   * { kind: "lost", written } where `written` says whether the line reached stdin. That bit is
-   * what lets a send be called never-started instead of unknown.
-   */
   request(method: string, params: Record<string, unknown>, timeoutMs: number): Promise<RpcReply> {
     const child = this.#child;
     if (child === null || !child.stdin.writable) {

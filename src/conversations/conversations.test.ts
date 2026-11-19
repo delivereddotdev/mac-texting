@@ -131,7 +131,6 @@ function alerts() {
   return c.nextReport(100).attention.map((a) => `${a.level}:${a.what.kind}`);
 }
 
-/** A new lead, caught up and greeted, with the greeting confirmed in the thread. */
 function greeted(): void {
   c.recordLead(lead("lead-1"));
   catchUp();

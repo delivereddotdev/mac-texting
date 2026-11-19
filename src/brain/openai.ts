@@ -41,14 +41,12 @@ type ModelReply = z.infer<typeof ModelReply>;
 
 let openai: OpenAI | null = null;
 
-/** One OpenAI client for the process, made on first use. */
 function client(): OpenAI {
   const { openaiApiKey, openaiBaseUrl } = brainConfig();
   openai ??= new OpenAI({ apiKey: openaiApiKey, baseURL: openaiBaseUrl, timeout: 60_000 });
   return openai;
 }
 
-/** Throws on HTTP errors, refusals, and replies that do not make a valid Decision. */
 export async function callModel(request: ModelRequest, settings: ModelSettings): Promise<Decision> {
   const response = await client().responses.parse({
     model: settings.model,
