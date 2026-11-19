@@ -9,6 +9,7 @@ import {
   leadHandleFor,
   observeChange,
   observeRow,
+  restartWatchBefore,
   watchResumePoint,
   type CatchUpWork,
   type SendOutcome,
@@ -23,6 +24,7 @@ import {
   gate,
   Notification,
   readStatus,
+  sentRowid,
   toSendOutcome,
 } from "./wire.ts";
 
@@ -162,6 +164,7 @@ export async function send(ticket: SendTicket): Promise<SendOutcome> {
   if (imsg === null || !status.watching || status.database !== "ready") {
     return { kind: "not_sent", retryable: true, detail: "not_watching" };
   }
+  const cursorBefore = watchResumePoint();
   const reply = await imsg.request(
     "send",
     { to: ticket.to, text: ticket.text, service: "auto", region: "US" },
@@ -173,8 +176,15 @@ export async function send(ticket: SendTicket): Promise<SendOutcome> {
     attempt: ticket.attempt,
     outcome: code(outcome.kind),
   });
-  if (blocksSendLane(reply) && child === imsg) {
-    status = { ...status, sendLane: "blocked" };
+  const rowid = sentRowid(reply);
+  const replaced = rowid !== null && cursorBefore !== null && rowid <= cursorBefore;
+  if (replaced) {
+    restartWatchBefore(rowid);
+    log("messages_replaced", {});
+  }
+  const laneBlocked = blocksSendLane(reply);
+  if (child === imsg && (laneBlocked || replaced)) {
+    if (laneBlocked) status = { ...status, sendLane: "blocked" };
     restartDelay = RESTART_FIRST_MS;
     void imsg.stop();
   }

@@ -193,6 +193,8 @@ function applyEvent(world: World, entry: Entry): World {
       return onSendResult(world, entry, event.sendId, event.attempt, event.outcome);
     case "handed_to_operator":
       return onUnconfirmed(world, entry, event.sendId);
+    case "messages_replaced":
+      return attend(world, entry, "urgent", null, { kind: "messages_replaced" });
   }
 }
 

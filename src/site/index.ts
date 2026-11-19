@@ -286,6 +286,8 @@ function alertText(attention: Attention): string {
       return `${who} asked not to be texted. The AI has stopped for good in that thread.`;
     case "hand_back_refused":
       return `${who} opted out, so the thread was not handed back to the AI.`;
+    case "messages_replaced":
+      return "The Mac Mini's Messages database was replaced or restored. The AI is reading it again from its newest text, but texts that came in just before may have been missed. Check your open threads.";
     case "rejected":
       return `The site sent a ${what.what} (${what.id}) the Mac Mini could not read: ${what.problem}`;
   }

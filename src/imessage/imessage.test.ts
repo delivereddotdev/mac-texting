@@ -214,6 +214,28 @@ describe("sending", () => {
   });
 });
 
+describe("a replaced Messages database", () => {
+  it("a send whose row is at or below the watch cursor restarts the watch and alerts Alex", async () => {
+    await start();
+    fake.otherChat([STRANGER], "in the backup");
+    const backup = fake.read().rows.length;
+    for (let i = 0; i < 5; i += 1) fake.otherChat([STRANGER], `lost in the restore ${i}`);
+    const last = fake.read().rows.at(-1)!.id;
+    await until("the cursor to pass every row", () => c.watchResumePoint() === last);
+
+    fake.restoreBackup(backup);
+    const ticket = ticketFor("Hi!");
+    c.finishSend(ticket, await m.send(ticket));
+    expect(c.nextReport(100).attention.map((a) => `${a.level}:${a.what.kind}`)).toContain(
+      "urgent:messages_replaced",
+    );
+    fake.parentTexts(PHONE, "after the restore");
+    await until("the parent's text after the restore", () =>
+      transcript().includes("parent: after the restore"),
+    );
+  });
+});
+
 describe("catching up a new lead", () => {
   it("a parent's text that arrived before their lead is read once the lead is in", async () => {
     await start();

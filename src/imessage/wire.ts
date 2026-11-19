@@ -100,12 +100,23 @@ export type RpcReply =
   | { kind: "error"; code: number; message: string; data: unknown }
   | { kind: "lost"; written: boolean };
 
-const SendResult = z.object({ ok: z.literal(true), guid: z.string().optional() });
+const SendResult = z.object({
+  ok: z.literal(true),
+  id: z.number().int().optional(),
+  guid: z.string().optional(),
+});
 const Delivery = z.object({ retry_safe: z.boolean(), disposition: z.string() });
 
 const INVALID_PARAMS = -32602;
 /** imsg's -32000: the server refused admission (too busy, or shutting down), so nothing ran. */
 const SERVER_BUSY = -32000;
+
+/** The row id of the outgoing row imsg saw, when a send reply names one. */
+export function sentRowid(reply: RpcReply): number | null {
+  if (reply.kind !== "result") return null;
+  const result = SendResult.safeParse(reply.result);
+  return result.success ? (result.data.id ?? null) : null;
+}
 
 export function toSendOutcome(reply: RpcReply): SendOutcome {
   switch (reply.kind) {

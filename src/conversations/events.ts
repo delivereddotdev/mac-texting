@@ -42,7 +42,8 @@ export type LedgerEvent =
   | { kind: "decide_failed"; handle: LeadHandle; turn: Seq; attempt: number; error: string }
   | { kind: "send_attempt"; sendId: SendId; attempt: number }
   | { kind: "send_result"; sendId: SendId; attempt: number; outcome: SendOutcome }
-  | { kind: "handed_to_operator"; handle: LeadHandle; why: HandToOperatorWork["why"]; sendId: SendId };
+  | { kind: "handed_to_operator"; handle: LeadHandle; why: HandToOperatorWork["why"]; sendId: SendId }
+  | { kind: "messages_replaced"; cursorWas: number; sentRowid: number };
 
 /**
  * The idempotency key. The ledger's UNIQUE index on it is the single mechanism behind
@@ -73,6 +74,8 @@ export function keyOf(event: LedgerEvent): string {
       return `send_result:${event.sendId}:${event.attempt}`;
     case "handed_to_operator":
       return `handed_to_operator:${event.sendId}`;
+    case "messages_replaced":
+      return `messages_replaced:${event.cursorWas}:${event.sentRowid}`;
   }
 }
 
@@ -90,6 +93,7 @@ export function handleOf(event: LedgerEvent): LeadHandle | null {
     case "send_result":
       return handleOfSend(event.sendId);
     case "rejected":
+    case "messages_replaced":
       return null;
     case "caught_up":
     case "decided":
@@ -191,6 +195,11 @@ const LedgerEventSchema: z.ZodType<LedgerEvent> = z.discriminatedUnion("kind", [
     handle,
     why: z.literal("send_unconfirmed"),
     sendId,
+  }),
+  z.object({
+    kind: z.literal("messages_replaced"),
+    cursorWas: z.number().int(),
+    sentRowid: z.number().int(),
   }),
 ]);
 

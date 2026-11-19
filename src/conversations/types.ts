@@ -184,6 +184,7 @@ export type Attention = {
     | { kind: "lead_again" }
     | { kind: "opted_out" }
     | { kind: "hand_back_refused" }
+    | { kind: "messages_replaced" }
     | { kind: "rejected"; what: "lead" | "command"; id: string; problem: string };
 };
 

@@ -86,6 +86,17 @@ export function advanceCursor(name: "watch" | "report", value: number): void {
     .run(name, value);
 }
 
+/** For a replaced chat.db, whose row ids start over: the only way the watch cursor moves back. Its checkpoints go too. */
+export function restartWatchCursor(value: number): void {
+  ledger()
+    .prepare(
+      `INSERT INTO cursors (name, value) VALUES ('watch', ?)
+       ON CONFLICT (name) DO UPDATE SET value = excluded.value`,
+    )
+    .run(value);
+  ledger().exec("DELETE FROM checkpoints");
+}
+
 export function newestCheckpointAt(): Instant | null {
   const row = ledger().prepare("SELECT max(at) AS at FROM checkpoints").get();
   return row?.at == null ? null : (String(row.at) as Instant);

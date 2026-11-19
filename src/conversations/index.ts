@@ -23,6 +23,7 @@ import {
   newestCheckpointAt,
   openLedger,
   readAll,
+  restartWatchCursor,
 } from "./ledger.ts";
 import { buildReport } from "./report.ts";
 import { admits, apply, due as dueIn, emptyWorld, mayBegin, type World } from "./rules.ts";
@@ -121,6 +122,19 @@ export function observeRow(rowid: number, message: SeenMessage | null): void {
     }
     advanceCursor("watch", rowid);
     if (message !== null) record({ kind: "message", message });
+  });
+}
+
+/**
+ * imsg sent a row whose id is at or below the watch cursor from before the send, so chat.db was
+ * replaced or restored and its row ids started over. The watch restarts just before that row and
+ * Alex gets an urgent alert, because texts written between the restore and the send were not seen.
+ */
+export function restartWatchBefore(sentRowid: number): void {
+  inTransaction(() => {
+    const cursorWas = cursor("watch") ?? 0;
+    restartWatchCursor(sentRowid - 1);
+    record({ kind: "messages_replaced", cursorWas, sentRowid });
   });
 }
 

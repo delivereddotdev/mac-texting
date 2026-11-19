@@ -33,7 +33,8 @@ type Line =
   | { change: { guid: string; type: "edited" | "unsent"; text: string; at: string } }
   | { plan: SendBehavior }
   | { used: number }
-  | { database: "ready" | "unavailable" };
+  | { database: "ready" | "unavailable" }
+  | { restoredWithRows: number };
 
 export type Snapshot = {
   rows: FakeRow[];
@@ -119,6 +120,11 @@ export class FakeMessages {
     this.#append({ used: line });
   }
 
+  /** Replaces chat.db with a backup that holds only the first `rows` rows, as a restore would. Row ids start over from there. */
+  restoreBackup(rows: number): void {
+    this.#append({ restoredWithRows: rows });
+  }
+
   setDatabase(ready: boolean): void {
     this.#append({ database: ready ? "ready" : "unavailable" });
   }
@@ -156,6 +162,7 @@ export class FakeMessages {
       } else if ("change" in line) changes.push({ line: index, ...line.change });
       else if ("plan" in line) plans.push({ line: index, behavior: line.plan });
       else if ("used" in line) used.add(line.used);
+      else if ("restoredWithRows" in line) rows.splice(line.restoredWithRows);
       else databaseReady = line.database === "ready";
     });
     return { rows, changes, plans: plans.filter((p) => !used.has(p.line)), databaseReady };
