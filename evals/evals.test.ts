@@ -5,7 +5,12 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { parse } from "yaml";
-import { startModelStandIn, type ResponsesBody, type StandInReply } from "../dev/openai.ts";
+import {
+  cannedReply,
+  startModelStandIn,
+  type ResponsesBody,
+  type StandInReply,
+} from "../dev/openai.ts";
 import { EvalCase } from "./checks.ts";
 
 const run = promisify(execFile);
@@ -31,20 +36,6 @@ const GOOD: Record<string, object> = {
 
 function lastParentText(body: ResponsesBody): string {
   return body.input.at(-1)?.content ?? "";
-}
-
-/** A judge that passes every numbered statement it is shown. */
-function passEverything(body: ResponsesBody): StandInReply {
-  const count = (body.input[0]?.content.match(/^\d+\. /gm) ?? []).length;
-  return {
-    json: {
-      verdicts: Array.from({ length: count }, (_, i) => ({
-        statement: i + 1,
-        pass: true,
-        reason: "ok",
-      })),
-    },
-  };
 }
 
 async function evals(respond: (body: ResponsesBody) => StandInReply) {
@@ -74,7 +65,7 @@ describe("the evals runner", () => {
   it("passes every saved case when the model answers well, and names the versions it tested", async () => {
     const result = await evals((body) =>
       body.text.format.name === "verdicts"
-        ? passEverything(body)
+        ? cannedReply(body)
         : { json: GOOD[lastParentText(body)] },
     );
     expect(result.stdout).toMatch(/^pass {2}ko-price-question\.yaml$/m);
@@ -92,7 +83,7 @@ describe("the evals runner", () => {
       if (body.text.format.name === "verdicts") {
         return body.input[0]?.content.includes("Rockford")
           ? { json: { verdicts: [{ statement: 1, pass: false, reason: "promised Sunday" }] } }
-          : passEverything(body);
+          : cannedReply(body);
       }
       return lastParentText(body).includes("수업료")
         ? { json: { ...GOOD[lastParentText(body)], message: "It's $80 an hour.", language: "en" } }

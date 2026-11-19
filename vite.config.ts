@@ -20,6 +20,25 @@ export default defineConfig({
       ],
     },
     options: { typeAware: true, typeCheck: true },
+    overrides: [
+      {
+        files: ["src/brain/**"],
+        rules: {
+          "no-restricted-imports": [
+            "error",
+            {
+              patterns: [
+                {
+                  group: ["**/conversations/**", "**/imessage/**", "**/site/**"],
+                  message:
+                    "The brain runs offline in evals, so it must not depend on the ledger, Messages or the site.",
+                },
+              ],
+            },
+          ],
+        },
+      },
+    ],
   },
   test: {
     include: ["src/**/*.test.ts", "evals/**/*.test.ts", "dev/**/*.test.ts"],

@@ -73,4 +73,7 @@ async function runCase(file: string): Promise<string[]> {
   return failures;
 }
 
-if (import.meta.main) process.exitCode = (await runEvals(process.argv.slice(2))) ? 0 : 1;
+if (import.meta.main) {
+  const filters = process.argv.slice(2).filter((arg) => arg !== "--");
+  process.exitCode = (await runEvals(filters)) ? 0 : 1;
+}

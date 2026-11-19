@@ -64,5 +64,7 @@ export function exportCase(args: string[]): string[] {
 }
 
 if (import.meta.main) {
-  for (const file of exportCase(process.argv.slice(2))) console.log(`wrote ${file}`);
+  for (const file of exportCase(process.argv.slice(2).filter((arg) => arg !== "--"))) {
+    console.log(`wrote ${file}`);
+  }
 }

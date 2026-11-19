@@ -85,9 +85,20 @@ export async function startModelStandIn(
   };
 }
 
-/** A friendly reply in English to any decision, and a pass from any judge. */
+/** A friendly reply in English to any decision, and a pass on every statement a judge is shown. */
 export function cannedReply(body: ResponsesBody): StandInReply {
-  if (body.text.format.name === "verdicts") return { json: { verdicts: [] } };
+  if (body.text.format.name === "verdicts") {
+    const count = (body.input[0]?.content.match(/^\d+\. /gm) ?? []).length;
+    return {
+      json: {
+        verdicts: Array.from({ length: count }, (_, i) => ({
+          statement: i + 1,
+          pass: true,
+          reason: "canned",
+        })),
+      },
+    };
+  }
   return {
     json: {
       action: "say",

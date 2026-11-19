@@ -289,4 +289,4 @@ async function cli(args: string[]): Promise<void> {
   }
 }
 
-if (import.meta.main) await cli(process.argv.slice(2));
+if (import.meta.main) await cli(process.argv.slice(2).filter((arg) => arg !== "--"));
