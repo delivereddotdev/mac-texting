@@ -147,14 +147,14 @@ func run(_ store: EKEventStore, _ body: [String: Any]) async throws -> [String: 
 
 func emit(_ obj: [String: Any]) {
     let data = try! JSONSerialization.data(withJSONObject: obj, options: [.sortedKeys])
-    FileHandle.standardOutput.write(data)
-    FileHandle.standardOutput.write("\n".data(using: .utf8)!)
+    try? FileHandle.standardOutput.write(contentsOf: data + "\n".data(using: .utf8)!)
 }
 
 if ProcessInfo.processInfo.environment[disclaimedMarker] == nil {
     execAsOwnResponsibleProcess()
 }
 
+signal(SIGPIPE, SIG_IGN)
 let input = FileHandle.standardInput.readDataToEndOfFile()
 guard let body = (try? JSONSerialization.jsonObject(with: input)) as? [String: Any] else {
     emit(["ok": false, "error": "bad_input:json"])
