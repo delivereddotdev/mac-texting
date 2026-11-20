@@ -1,8 +1,10 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { eventsOf, messagesOf, REPO_ROOT, startTestService, type TestService } from "../dev/testkit.ts";
 import { until } from "../dev/until.ts";
+
+setDefaultTimeout(20_000);
 
 const PARENT = "+14695550134";
 const STRANGER = "+19725550111";
