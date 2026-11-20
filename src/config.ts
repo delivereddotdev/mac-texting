@@ -1,77 +1,75 @@
-import { fileURLToPath } from "node:url";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { z } from "zod";
 
-export type SiteConfig = {
-  url: URL;
+const required = z.string().trim().min(1, "is missing");
 
-  secret: string;
-};
-
-export type MessagesConfig = {
-  imsgBin: string;
-
-  businessNumber: string;
-};
-
-export type BrainConfig = {
-  openaiApiKey: string;
-  openaiBaseUrl: string | undefined;
-
-  root: string;
-  versionsDir: string | null;
-};
-
-export type StoreConfig = {
-  dataDir: string;
-};
-
-const REPO_ROOT = fileURLToPath(new URL("..", import.meta.url));
-
-const nonEmpty = z.string().trim().min(1);
-const e164 = z
+const timezone = z
   .string()
-  .regex(/^\+[1-9]\d{7,14}$/, "must be a phone number in E.164, like +14695550100");
+  .trim()
+  .min(1)
+  .refine((zone) => Intl.supportedValuesOf("timeZone").includes(zone) || zone === "UTC", "is not a known time zone");
 
-function read<T>(name: string, schema: z.ZodType<T>): T {
-  const result = schema.safeParse(process.env[name]);
-  if (!result.success) {
-    throw new Error(`Setting ${name} is missing or invalid: ${result.error.issues[0]?.message}`);
+const port = z.coerce.number().int().min(0).max(65535);
+
+const Environment = z.object({
+  TEXTING_DATA_DIR: required,
+  TEXTING_CONTENT_DIR: required,
+  TEXTING_IMSG_BIN: required,
+  TEXTING_CALENDAR_BIN: required,
+  TEXTING_PORT: port.default(4317),
+  TEXTING_TIMEZONE: timezone.default("America/Chicago"),
+  TEXTING_SECRETS_FILE: required.default(join(homedir(), ".secrets")),
+  OPENAI_BASE_URL: z.url().optional(),
+});
+
+export type Config = {
+  dataDir: string;
+  contentDir: string;
+  imsgBin: string;
+  calendarBin: string;
+  port: number;
+  timezone: string;
+  secretsFile: string;
+  openaiBaseUrl: string | undefined;
+};
+
+let loaded: Config | null = null;
+
+export function loadConfig(): Config {
+  const present = Object.fromEntries(
+    Object.keys(Environment.shape).flatMap((name) => {
+      const value = process.env[name];
+      return value === undefined || value === "" ? [] : [[name, value]];
+    }),
+  );
+  const parsed = Environment.safeParse(present);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    const name = String(issue?.path[0] ?? "a setting");
+    const problem = issue?.code === "invalid_type" ? "is missing" : (issue?.message ?? "is invalid");
+    throw new Error(`Setting ${name} ${problem}.`);
   }
-  return result.data;
+  const env = parsed.data;
+  loaded = {
+    dataDir: env.TEXTING_DATA_DIR,
+    contentDir: env.TEXTING_CONTENT_DIR,
+    imsgBin: env.TEXTING_IMSG_BIN,
+    calendarBin: env.TEXTING_CALENDAR_BIN,
+    port: env.TEXTING_PORT,
+    timezone: env.TEXTING_TIMEZONE,
+    secretsFile: env.TEXTING_SECRETS_FILE,
+    openaiBaseUrl: env.OPENAI_BASE_URL,
+  };
+  return loaded;
 }
 
-function once<T>(load: () => T): () => T {
-  let value: T | undefined;
-  return () => (value ??= load());
+export function config(): Config {
+  return loaded ?? loadConfig();
 }
 
-export const siteConfig = once((): SiteConfig => ({
-  url: read(
-    "TEXTING_SITE_URL",
-    z.url().transform((s) => new URL(s)),
-  ),
-  secret: read("TEXTING_SITE_SECRET", nonEmpty),
-}));
-
-export const messagesConfig = once((): MessagesConfig => ({
-  imsgBin: read("TEXTING_IMSG_BIN", nonEmpty),
-  businessNumber: read("TEXTING_BUSINESS_NUMBER", e164),
-}));
-
-export const brainConfig = once((): BrainConfig => ({
-  openaiApiKey: read("OPENAI_API_KEY", nonEmpty),
-  openaiBaseUrl: read("OPENAI_BASE_URL", z.url().optional()),
-  root: read("TEXTING_ROOT", nonEmpty.optional()) ?? REPO_ROOT,
-  versionsDir: process.env.TEXTING_DATA_DIR ? `${process.env.TEXTING_DATA_DIR}/versions` : null,
-}));
-
-export const storeConfig = once((): StoreConfig => ({
-  dataDir: read("TEXTING_DATA_DIR", nonEmpty),
-}));
-
-export function checkAllConfig(): void {
-  siteConfig();
-  messagesConfig();
-  brainConfig();
-  storeConfig();
+export function servicePort(): number {
+  const parsed = port.default(4317).safeParse(process.env.TEXTING_PORT || undefined);
+  if (!parsed.success) throw new Error("Setting TEXTING_PORT is not a port number.");
+  return parsed.data;
 }
