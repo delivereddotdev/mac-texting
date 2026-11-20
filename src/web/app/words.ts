@@ -14,6 +14,11 @@ export function modeName(mode: ReplyMode): string {
   return REPLY_MODES.find((entry) => entry.mode === mode)!.name;
 }
 
+export function readablePhone(phone: string): string {
+  const us = /^\+1(\d{3})(\d{3})(\d{4})$/.exec(phone);
+  return us ? `(${us[1]}) ${us[2]}-${us[3]}` : phone;
+}
+
 export const AUTHOR_NAMES: Record<Exclude<Author, "parent">, string> = {
   ai: "AI",
   auto: "First message",

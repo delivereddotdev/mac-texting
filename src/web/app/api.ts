@@ -1,56 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
+import type { Author, ContactSummary, Delivery, ReplyMode, State, Thread, TimelineItem } from "../index.ts";
 
-export type ReplyMode = "auto" | "first_only" | "off";
-export type Author = "parent" | "ai" | "auto" | "operator";
-export type Delivery = "sending" | "sent" | "not_sent" | "in_doubt";
+export type { Author, ContactSummary, Delivery, ReplyMode, State, Thread, TimelineItem };
 
-export type ContactField = { key: string; label: string };
-
-export type Health = {
-  messagesRead: "ok" | "needs_full_disk_access" | "down";
-  messagesSend: "ok" | "needs_permission" | "untested";
-  calendar: "ok" | "needs_permission" | "calendar_missing" | "down";
-  ai: "ok" | "no_key" | "failing" | "untested";
-  contentIsPlaceholder: boolean;
-  websiteHandoff: "not_built";
-  alertDelivery: "not_built";
-};
-
-export type State = {
-  replyMode: ReplyMode;
-  contactFields: ContactField[];
-  health: Health;
-};
-
-export type ContactSummary = {
-  id: number;
-  phone: string;
-  displayName: string;
-  fields: Record<string, string>;
-  lastActivityAt: string;
-  preview: { author: Author; text: string } | null;
-  effectiveReplyMode: ReplyMode;
-  replyModeOverride: ReplyMode | null;
-  heldByOperator: boolean;
-  closed: boolean;
-};
-
-export type TimelineItem =
-  | {
-      kind: "message";
-      id: number;
-      at: string;
-      author: Author;
-      text: string;
-      delivery: Delivery | null;
-      hasAttachments: boolean;
-    }
-  | { kind: "event"; id: number; at: string; event: string; text: string };
-
-export type Thread = {
-  contact: ContactSummary & { siteLanguage: string; createdAt: string };
-  timeline: TimelineItem[];
-};
+export type Health = State["health"];
 
 const POLL_MS = 4000;
 const cache = new Map<string, unknown>();

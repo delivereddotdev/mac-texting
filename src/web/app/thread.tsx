@@ -4,7 +4,7 @@ import { Avatar } from "./lists.tsx";
 import { back, type Tab } from "./router.tsx";
 import { markSeen } from "./seen.ts";
 import { clockTime, dayLabel, sameDay } from "./time.ts";
-import { AUTHOR_NAMES, DELIVERY_WORDS, REPLY_MODES, modeName } from "./words.ts";
+import { AUTHOR_NAMES, DELIVERY_WORDS, REPLY_MODES, modeName, readablePhone } from "./words.ts";
 
 type Message = Extract<TimelineItem, { kind: "message" }>;
 type Block =
@@ -154,7 +154,7 @@ function InfoSheet(props: { thread: Thread; state: State | undefined; change: Ch
           <div className="sheet-who">
             <Avatar name={contact.displayName} size={64} />
             <p className="sheet-name">{contact.displayName}</p>
-            <p className="muted">{contact.phone}</p>
+            <p className="muted">{readablePhone(contact.phone)}</p>
           </div>
 
           <Section title="What we know" note="The AI fills these in as the conversation goes.">
