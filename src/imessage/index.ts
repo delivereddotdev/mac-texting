@@ -51,8 +51,13 @@ export function messagesHealth(): { read: MessagesReadHealth; send: MessagesSend
   return { read: readHealth, send: send === "ok" || send === "needs_permission" ? send : "untested" };
 }
 
-export function send(ticket: SendTicket): Promise<SendOutcome> {
-  const result = sendLane.then(() => sendNow(ticket));
+export type SendClaim<Declined> = { ticket: SendTicket } | { declined: Declined };
+
+export function send<Declined>(claim: () => SendClaim<Declined>): Promise<SendOutcome | { declined: Declined }> {
+  const result = sendLane.then(() => {
+    const claimed = claim();
+    return "ticket" in claimed ? sendNow(claimed.ticket) : claimed;
+  });
   sendLane = result.catch(() => undefined);
   return result;
 }

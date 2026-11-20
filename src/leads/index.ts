@@ -14,7 +14,8 @@ export function takeLead(lead: { phone: string; language?: string; id?: string }
   const language = lead.language?.trim().toLowerCase() || DEFAULT_LANGUAGE;
   const taken = recordLead({ phone, language, leadId: lead.id ?? null, greeting: greetingFor(language).text });
   log("lead_taken", { contact: taken.contactId, created: taken.created, firstMessage: taken.firstMessage !== null });
-  if (taken.firstMessage !== null) void send(taken.firstMessage);
+  const ticket = taken.firstMessage;
+  if (ticket !== null) void send(() => ({ ticket }));
   return { contactId: taken.contactId, created: taken.created };
 }
 

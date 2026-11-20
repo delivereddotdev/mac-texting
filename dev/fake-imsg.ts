@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 
-export type SendBehavior = "deliver" | "blocked" | "may_have_completed" | "hang" | "hang_unsent" | "crash";
+export type SendBehavior = "deliver" | "held" | "blocked" | "may_have_completed" | "hang" | "hang_unsent" | "crash";
 
 type NewRow = {
   participants: string[];
@@ -18,9 +18,14 @@ type NewRow = {
 
 export type FakeRow = NewRow & { id: number; chat_id: number; chat_identifier: string; chat_guid: string };
 
-type Line = { row: NewRow } | { plan: SendBehavior } | { used: number } | { database: "ready" | "unavailable" };
+type Line = { row: NewRow } | { plan: SendBehavior } | { used: number } | { release: true } | { database: "ready" | "unavailable" };
 
-type Snapshot = { rows: FakeRow[]; plans: { line: number; behavior: SendBehavior }[]; databaseReady: boolean };
+type Snapshot = {
+  rows: FakeRow[];
+  plans: { line: number; behavior: SendBehavior }[];
+  releases: number[];
+  databaseReady: boolean;
+};
 
 const FIRST_ROWID = 41_000;
 const THIS_ACCOUNT = "+14155550180";
@@ -70,6 +75,10 @@ export class FakeMessages {
     this.#append({ plan: behavior });
   }
 
+  releaseHeldSends(): void {
+    this.#append({ release: true });
+  }
+
   markUsed(line: number): void {
     this.#append({ used: line });
   }
@@ -93,6 +102,7 @@ export class FakeMessages {
     const chats = new Map<string, number>();
     const plans: Snapshot["plans"] = [];
     const used = new Set<number>();
+    const releases: number[] = [];
     let databaseReady = true;
     lines.forEach((line, index) => {
       if ("row" in line) {
@@ -109,9 +119,10 @@ export class FakeMessages {
         });
       } else if ("plan" in line) plans.push({ line: index, behavior: line.plan });
       else if ("used" in line) used.add(line.used);
+      else if ("release" in line) releases.push(index);
       else databaseReady = line.database === "ready";
     });
-    return { rows, plans: plans.filter((p) => !used.has(p.line)), databaseReady };
+    return { rows, plans: plans.filter((p) => !used.has(p.line)), releases, databaseReady };
   }
 
   #addRow(row: Omit<NewRow, "guid" | "created_at">): string {
@@ -211,6 +222,12 @@ function serveRpc(db: FakeMessages): void {
     const plan = snapshot.plans[0];
     if (plan !== undefined) db.markUsed(plan.line);
     switch (plan?.behavior ?? "deliver") {
+      case "held": {
+        const heldSince = plan?.line ?? 0;
+        while (!db.read().releases.some((line) => line > heldSince)) await Bun.sleep(50);
+        const row = db.writeSentRow(to, text);
+        return { ok: true, transport: "applescript", id: row.id, guid: row.guid };
+      }
       case "deliver": {
         const row = db.writeSentRow(to, text);
         return snapshot.databaseReady

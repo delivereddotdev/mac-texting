@@ -148,6 +148,27 @@ describe("AI turns", () => {
     expect(messagesOf(await app.thread(contactId)).map((m) => m.author)).toEqual(["auto", "parent"]);
   });
 
+  test("an AI text waiting behind a slow send is refused when Alex takes over before it goes out", async () => {
+    const app = await start({ prepare: ({ messages }) => messages.planSend("held") });
+    await app.put("/api/reply-mode", { mode: "auto" });
+    const contactId = await app.addLead(PARENT);
+    app.openai.planTurn([{ call: "send_message", args: { text: "Too late." } }]);
+
+    app.messages.parentTexts(PARENT, "Hello");
+    await app.waitForThread(contactId, "parent text stored", (t) => messagesOf(t).length === 2);
+    app.advanceClock(6);
+    await until("the AI to ask for a text", () => app.openai.requests.length > 0);
+    await settle(500);
+    await app.post(`/api/contacts/${contactId}/take-over`);
+    app.messages.releaseHeldSends();
+    await until("the refusal to reach the model", () =>
+      app.openai.requests.some((r) => r.input.some((i) => i.output?.startsWith("Not sent: Alex has taken over"))),
+    );
+
+    expect(app.messages.textsTo(PARENT)).toEqual([greeting("en")]);
+    expect(messagesOf(await app.thread(contactId)).map((m) => m.author)).toEqual(["auto", "parent"]);
+  });
+
   test("changing a thread's mode never answers its old texts", async () => {
     const app = await start();
     const contactId = await app.addLead(PARENT);

@@ -71,11 +71,14 @@ export function turnTools(turn: Turn): Tool[] {
       description: "Text the parent over iMessage.",
       parameters: z.object({ text: z.string().min(1).describe("The text to send, exactly as the parent will read it.") }),
       execute: recorded(turn, "send_message", async ({ text }: { text: string }, callId) => {
-        const permission = beginAiText(turn.contactId, turn.turnId, callId, text);
-        if (permission.kind === "refused") return REFUSAL_TEXT[permission.reason];
-        if (permission.kind === "already") return OUTCOME_TEXT[permission.delivery];
-        const outcome = await send(permission.ticket);
-        return OUTCOME_TEXT[outcome.kind];
+        const result = await send(() => {
+          const permission = beginAiText(turn.contactId, turn.turnId, callId, text);
+          if (permission.kind === "go") return { ticket: permission.ticket };
+          return {
+            declined: permission.kind === "refused" ? REFUSAL_TEXT[permission.reason] : OUTCOME_TEXT[permission.delivery],
+          };
+        });
+        return "declined" in result ? result.declined : OUTCOME_TEXT[result.kind];
       }),
     }),
     tool({
