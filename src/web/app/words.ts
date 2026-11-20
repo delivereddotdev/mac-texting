@@ -33,7 +33,7 @@ export const DELIVERY_WORDS: Record<Exclude<Delivery, "sent">, string> = {
 
 type Problem = { title: string; detail: string };
 
-const HEALTH_WORDS: { [K in keyof Health]: Partial<Record<string, Problem>> } = {
+const HEALTH_WORDS: { [K in keyof Health]: Partial<Record<string, Problem | "not_a_problem">> } = {
   messagesRead: {
     needs_full_disk_access: {
       title: "Can't read texts",
@@ -65,7 +65,7 @@ const HEALTH_WORDS: { [K in keyof Health]: Partial<Record<string, Problem>> } = 
   ai: {
     no_key: { title: "AI has no key", detail: "The OpenAI key is missing on the Mac Mini." },
     failing: { title: "AI failing", detail: "Recent AI replies failed." },
-    untested: { title: "AI not tried yet", detail: "The AI hasn't run a reply yet." },
+    untested: "not_a_problem",
   },
   contentIsPlaceholder: {
     true: {
@@ -92,8 +92,9 @@ const NOT_BUILT_YET: (keyof Health)[] = ["websiteHandoff", "alertDelivery"];
 function problemsWhere(health: Health, keep: (key: keyof Health) => boolean): Problem[] {
   return (Object.keys(HEALTH_WORDS) as (keyof Health)[]).filter(keep).flatMap((key) => {
     const value = String(health[key]);
-    if (value === "ok" || value === "false") return [];
-    return [HEALTH_WORDS[key][value] ?? { title: key, detail: value }];
+    const words = HEALTH_WORDS[key][value];
+    if (value === "ok" || value === "false" || words === "not_a_problem") return [];
+    return [words ?? { title: key, detail: value }];
   });
 }
 
