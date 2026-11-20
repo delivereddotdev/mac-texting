@@ -247,6 +247,32 @@ describe("AI turns", () => {
     expect(eventsOf(await app.thread(contactId))).not.toContain("turn_failed");
   });
 
+  test("a turn cut off before texting is still answered when the first retry also fails", async () => {
+    const app = await start();
+    await app.put("/api/reply-mode", { mode: "auto" });
+    const contactId = await app.addLead(PARENT);
+    await app.waitForTexts(PARENT, 1);
+    app.openai.planTurn([
+      { call: "update_contact", args: { parentName: "Dana", childName: null, childGrade: null, notes: null } },
+      { fail: 400 },
+    ]);
+    app.openai.planTurn([{ fail: 400 }]);
+    app.openai.planTurn([{ call: "send_message", args: { text: "Sorry for the wait, Dana!" } }]);
+
+    app.messages.parentTexts(PARENT, "Hi, I'm Dana.");
+    await app.waitForThread(contactId, "parent text stored", (t) => messagesOf(t).length === 2);
+    app.advanceClock(6);
+    await until("first try", () => app.openai.requests.length === 2);
+    await settle();
+    app.advanceClock(31);
+    await until("second try", () => app.openai.requests.length === 3);
+    await settle();
+    app.advanceClock(121);
+
+    expect(await app.waitForTexts(PARENT, 2)).toEqual([greeting("en"), "Sorry for the wait, Dana!"]);
+    expect(eventsOf(await app.thread(contactId))).not.toContain("turn_failed");
+  });
+
   test("a turn that keeps failing stops after three tries and says so in the thread", async () => {
     const app = await start();
     await app.put("/api/reply-mode", { mode: "auto" });

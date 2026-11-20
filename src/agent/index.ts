@@ -123,7 +123,6 @@ async function takeTurn(contactId: ContactId): Promise<void> {
           alreadyTexted ||= turnTexted(turn.id);
           interrupted = true;
         }
-        markRepaired(turn.id);
       }
       log("turn_repaired", { contact: contactId, turn: turnId, filledCalls: repair.filledCalls });
     }
@@ -134,6 +133,7 @@ async function takeTurn(contactId: ContactId): Promise<void> {
     const parentTexted = messages.some((message) => message.author === "parent");
     if (!parentTexted && !handedBack && !(interrupted && !alreadyTexted)) {
       endTurn(turnId, "skipped", alreadyTexted ? "already_texted" : "nothing_new", null);
+      markRepaired(unsettled);
       dropDueTurn(contactId, view.dueAt);
       return;
     }
@@ -175,6 +175,7 @@ async function takeTurn(contactId: ContactId): Promise<void> {
       },
       items: result.newItems.map((item) => ({ type: item.type, ...item.rawItem })),
     });
+    markRepaired(unsettled);
     dropDueTurn(contactId, view.dueAt);
     log("turn_done", { contact: contactId, turn: turnId, requests: result.state.usage.requests });
   } catch (error) {

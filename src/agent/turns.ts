@@ -40,8 +40,8 @@ export function unsettledTurns(contactId: ContactId, currentTurnId: number): Tur
     .all(contactId, currentTurnId);
 }
 
-export function markRepaired(turnId: number): void {
-  db().run("UPDATE turns SET outcome = 'repaired' WHERE id = ?", [turnId]);
+export function markRepaired(turns: TurnRow[]): void {
+  for (const turn of turns) db().run("UPDATE turns SET outcome = 'repaired' WHERE id = ?", [turn.id]);
 }
 
 export function previousTurnStartedAt(contactId: ContactId, currentTurnId: number): string | null {
