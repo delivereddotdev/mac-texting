@@ -212,7 +212,7 @@ async function sendNow(ticket: SendTicket): Promise<SendOutcome> {
   } else {
     const reply = await imsg.request(
       "send",
-      { to: ticket.to, text: ticket.text, service: "auto", region: "US" },
+      { to: ticket.to, text: ticket.text, service: "imessage", region: "US" },
       SEND_TIMEOUT_MS,
     );
     const verdict = judgeSend(reply);
