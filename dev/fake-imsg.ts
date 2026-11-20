@@ -3,7 +3,15 @@ import { randomUUID } from "node:crypto";
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 
-export type SendBehavior = "deliver" | "held" | "blocked" | "may_have_completed" | "hang" | "hang_unsent" | "crash";
+export type SendBehavior =
+  | "deliver"
+  | "held"
+  | "blocked"
+  | "may_have_completed"
+  | "still_in_flight"
+  | "hang"
+  | "hang_unsent"
+  | "crash";
 
 type NewRow = {
   participants: string[];
@@ -243,6 +251,13 @@ function serveRpc(db: FakeMessages): void {
           retry_safe: false,
           operation: "send",
           disposition: "may_have_completed",
+          transport: "applescript",
+        });
+      case "still_in_flight":
+        throw new RpcError(-32001, "Delivery still in flight", {
+          retry_safe: false,
+          operation: "send",
+          disposition: "still_in_flight",
           transport: "applescript",
         });
       case "hang":

@@ -62,7 +62,7 @@ export function recordParentText(contactId: ContactId, row: IncomingRow): void {
 export function recordOwnAccountText(contactId: ContactId, row: IncomingRow): void {
   inTransaction(() => {
     const known = db().query<{ id: number }, [string]>("SELECT id FROM messages WHERE guid = ?").get(row.guid);
-    if (known !== null || claimEcho(contactId, row.guid, row.text)) return;
+    if (known !== null || claimEcho(contactId, row)) return;
     db().run(
       "INSERT INTO messages (contact_id, author, text, at, guid, has_attachments) VALUES (?, 'operator', ?, ?, ?, ?)",
       [contactId, row.text, row.at, row.guid, row.hasAttachments ? 1 : 0],

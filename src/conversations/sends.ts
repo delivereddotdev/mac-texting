@@ -1,7 +1,7 @@
 import { nowIso } from "../clock.ts";
 import { db, inTransaction } from "../store/index.ts";
 import { aiMayAct, contactRow, type ContactRow } from "./contacts.ts";
-import type { Author, ContactId, Delivery, SendOutcome, SendTicket } from "./types.ts";
+import type { Author, ContactId, Delivery, IncomingRow, SendOutcome, SendTicket } from "./types.ts";
 
 export const MAX_TEXTS_PER_TURN = 3;
 
@@ -88,16 +88,26 @@ export function turnTexted(turnId: number): boolean {
   return (row?.n ?? 0) > 0;
 }
 
-export function claimEcho(contactId: ContactId, guid: string, text: string): boolean {
-  const candidates = db()
-    .query<{ id: number; text: string }, [number]>(
-      `SELECT id, text FROM messages
-       WHERE contact_id = ? AND author IN ('ai', 'auto') AND guid IS NULL AND delivery IN ('sending', 'in_doubt', 'sent')
+const OWN_TEXT_COPIES_ARRIVE_WITHIN_MS = 10 * 60_000;
+
+function ownTextsLike(contactId: ContactId, row: IncomingRow): { id: number; guid: string | null }[] {
+  const rowAt = Date.parse(row.at);
+  return db()
+    .query<{ id: number; guid: string | null; text: string; at: string }, [number]>(
+      `SELECT id, guid, text, at FROM messages
+       WHERE contact_id = ? AND author IN ('ai', 'auto') AND delivery IN ('sending', 'in_doubt', 'sent')
        ORDER BY id`,
     )
-    .all(contactId);
-  const match = candidates.find((candidate) => candidate.text.trim() === text.trim());
+    .all(contactId)
+    .filter(
+      (own) =>
+        own.text.trim() === row.text.trim() && Math.abs(Date.parse(own.at) - rowAt) <= OWN_TEXT_COPIES_ARRIVE_WITHIN_MS,
+    );
+}
+
+export function claimEcho(contactId: ContactId, row: IncomingRow): boolean {
+  const match = ownTextsLike(contactId, row).find((own) => own.guid === null);
   if (match === undefined) return false;
-  db().run("UPDATE messages SET guid = ?, delivery = 'sent', failure = NULL WHERE id = ?", [guid, match.id]);
+  db().run("UPDATE messages SET guid = ?, delivery = 'sent', failure = NULL WHERE id = ?", [row.guid, match.id]);
   return true;
 }

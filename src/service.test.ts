@@ -335,6 +335,23 @@ describe("Messages", () => {
     expect((await app.thread(contactId)).contact.heldByOperator).toBe(false);
   });
 
+  test("Alex typing the same words as an old unconfirmed send is still Alex, and takes over the thread", async () => {
+    const app = await start({ prepare: ({ messages }) => messages.planSend("still_in_flight") });
+    await app.put("/api/reply-mode", { mode: "auto" });
+    const contactId = await app.addLead(PARENT);
+    await app.waitForThread(contactId, "send in doubt", (t) => messagesOf(t)[0]?.delivery === "in_doubt");
+    await settle(500);
+    await until("imsg to be back", async () => (await app.get("/api/state")).body.health.messagesRead === "ok");
+
+    app.advanceClock(11 * 60);
+    app.messages.operatorTypes(PARENT, greeting("en"));
+    const thread = await app.waitForThread(contactId, "Alex holds the thread", (t) => t.contact.heldByOperator);
+    expect(messagesOf(thread).map((m) => [m.author, m.delivery])).toEqual([
+      ["auto", "in_doubt"],
+      ["operator", null],
+    ]);
+  });
+
   test("the service keeps running and says what is wrong when Messages, the calendar and OpenAI are all unavailable", async () => {
     const app = await start({
       openaiKey: false,
