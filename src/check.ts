@@ -1,0 +1,77 @@
+import { checkOpenAI } from "./agent/index.ts";
+import { LESSON_CALENDAR, probeCalendar } from "./calendar/index.ts";
+import { loadConfig } from "./config.ts";
+import { placeholderFiles } from "./content/index.ts";
+import { alertDelivery } from "./conversations/index.ts";
+import { messagesHealth, probeMessagesRead } from "./imessage/index.ts";
+import { websiteHandoff } from "./leads/index.ts";
+import { closeStore, openStore, storePath } from "./store/index.ts";
+
+type Line = { name: string; ready: boolean; state: string };
+
+const CALENDAR_MEANING: Record<string, string> = {
+  ok: `ok, the "${LESSON_CALENDAR}" calendar is there`,
+  needs_permission: "needs_permission, run authorize-calendar with Alex at the screen",
+  calendar_missing: `calendar_missing, create a calendar named "${LESSON_CALENDAR}"`,
+  down: "down, the calendar helper did not answer",
+};
+
+export async function runCheck(): Promise<boolean> {
+  loadConfig();
+  const lines: Line[] = [];
+
+  let storeOpen = false;
+  try {
+    openStore();
+    storeOpen = true;
+    lines.push({ name: "database", ready: true, state: `ok, ${storePath()}` });
+  } catch (error) {
+    lines.push({ name: "database", ready: false, state: `cannot open: ${error instanceof Error ? error.message : "unknown"}` });
+  }
+
+  const read = await probeMessagesRead();
+  lines.push({
+    name: "reading Messages",
+    ready: read === "ok",
+    state: read === "needs_full_disk_access" ? "needs_full_disk_access for the program that runs this" : read,
+  });
+
+  const send = storeOpen ? messagesHealth().send : "untested";
+  lines.push({
+    name: "sending Messages",
+    ready: send === "ok",
+    state: send === "untested" ? "untested, no text has gone through imsg yet" : send,
+  });
+
+  const calendar = await probeCalendar();
+  lines.push({ name: "calendar", ready: calendar === "ok", state: CALENDAR_MEANING[calendar] ?? calendar });
+
+  try {
+    const ai = await checkOpenAI();
+    lines.push({
+      name: "OpenAI",
+      ready: ai.health === "ok",
+      state: `${ai.health}${ai.detail === null ? "" : ` (${ai.detail})`}, model ${ai.model}`,
+    });
+  } catch (error) {
+    lines.push({ name: "OpenAI", ready: false, state: `cannot check: ${error instanceof Error ? error.message : "unknown"}` });
+  }
+
+  try {
+    const placeholders = placeholderFiles();
+    lines.push({
+      name: "script and facts",
+      ready: placeholders.length === 0,
+      state: placeholders.length === 0 ? "ok" : `placeholders: ${placeholders.join(", ")}`,
+    });
+  } catch (error) {
+    lines.push({ name: "script and facts", ready: false, state: error instanceof Error ? error.message : "unreadable" });
+  }
+
+  lines.push({ name: "website handoff", ready: false, state: websiteHandoff().replace("_", " ") });
+  lines.push({ name: "alert delivery", ready: false, state: alertDelivery().replace("_", " ") });
+
+  if (storeOpen) closeStore();
+  for (const line of lines) console.log(`${line.ready ? "ok       " : "NOT READY"}  ${line.name}: ${line.state}`);
+  return lines.every((line) => line.ready);
+}

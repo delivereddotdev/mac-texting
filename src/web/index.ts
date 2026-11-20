@@ -1,0 +1,156 @@
+import { z } from "zod";
+import { aiHealth, type AiHealth } from "../agent/index.ts";
+import { calendarHealth, type CalendarHealth } from "../calendar/index.ts";
+import { config } from "../config.ts";
+import { placeholderFiles } from "../content/index.ts";
+import {
+  alertDelivery,
+  CONTACT_FIELDS,
+  getThread,
+  handBack,
+  listActiveConversations,
+  listContacts,
+  REPLY_MODES,
+  replyMode,
+  setClosed,
+  setContactReplyMode,
+  setReplyMode,
+  takeOver,
+  type ReplyMode,
+  type Thread,
+} from "../conversations/index.ts";
+import { messagesHealth, type MessagesReadHealth, type MessagesSendHealth } from "../imessage/index.ts";
+import { takeLead, websiteHandoff } from "../leads/index.ts";
+import { code, log } from "../log.ts";
+import app from "./app/index.html";
+
+export type { ContactSummary, ReplyMode, Thread, TimelineItem } from "../conversations/index.ts";
+
+export type State = {
+  replyMode: ReplyMode;
+  contactFields: { key: string; label: string }[];
+  health: {
+    messagesRead: MessagesReadHealth;
+    messagesSend: MessagesSendHealth;
+    calendar: CalendarHealth;
+    ai: AiHealth;
+    contentIsPlaceholder: boolean;
+    websiteHandoff: "not_built";
+    alertDelivery: "not_built";
+  };
+};
+
+const Mode = z.enum(REPLY_MODES);
+const AppReplyModeBody = z.object({ mode: Mode });
+const ContactReplyModeBody = z.object({ mode: Mode.nullable() });
+const ClosedBody = z.object({ closed: z.boolean() });
+const LeadBody = z.object({
+  phone: z.string().min(1),
+  language: z.string().min(1).max(16).optional(),
+  id: z.string().min(1).max(200).optional(),
+});
+
+type IdRequest = Request & { params: { id: string } };
+
+export function startWeb(): { url: URL; stop(): Promise<void> } {
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: config().port,
+    routes: {
+      "/api/state": { GET: () => Response.json(state()) },
+      "/api/reply-mode": {
+        PUT: async (request) => {
+          const body = await parseBody(request, AppReplyModeBody);
+          if (body === null) return badRequest();
+          setReplyMode(body.mode);
+          return Response.json(state());
+        },
+      },
+      "/api/conversations": { GET: () => Response.json({ conversations: listActiveConversations() }) },
+      "/api/contacts": { GET: () => Response.json({ contacts: listContacts() }) },
+      "/api/contacts/:id": { GET: (request: IdRequest) => threadResponse(withId(request, getThread)) },
+      "/api/contacts/:id/take-over": { POST: (request: IdRequest) => threadResponse(withId(request, takeOver)) },
+      "/api/contacts/:id/hand-back": { POST: (request: IdRequest) => threadResponse(withId(request, handBack)) },
+      "/api/contacts/:id/reply-mode": {
+        PUT: async (request: IdRequest) => {
+          const body = await parseBody(request, ContactReplyModeBody);
+          if (body === null) return badRequest();
+          return threadResponse(withId(request, (id) => setContactReplyMode(id, body.mode)));
+        },
+      },
+      "/api/contacts/:id/closed": {
+        PUT: async (request: IdRequest) => {
+          const body = await parseBody(request, ClosedBody);
+          if (body === null) return badRequest();
+          return threadResponse(withId(request, (id) => setClosed(id, body.closed)));
+        },
+      },
+      "/api/leads": {
+        POST: async (request) => {
+          const body = await parseBody(request, LeadBody);
+          const taken = body === null ? null : takeLead(body);
+          return taken === null ? badRequest() : Response.json(taken);
+        },
+      },
+      "/api/*": () => notFound(),
+      "/*": app,
+    },
+    fetch: () => notFound(),
+    error: (error) => {
+      log("http_error", { code: code(error.name) });
+      return Response.json({ error: "internal" }, { status: 500 });
+    },
+  });
+  return { url: server.url, stop: () => server.stop(true) };
+}
+
+function state(): State {
+  const messages = messagesHealth();
+  return {
+    replyMode: replyMode(),
+    contactFields: CONTACT_FIELDS.map(({ key, label }) => ({ key, label })),
+    health: {
+      messagesRead: messages.read,
+      messagesSend: messages.send,
+      calendar: calendarHealth(),
+      ai: aiHealth(),
+      contentIsPlaceholder: contentIsPlaceholder(),
+      websiteHandoff: websiteHandoff(),
+      alertDelivery: alertDelivery(),
+    },
+  };
+}
+
+function contentIsPlaceholder(): boolean {
+  try {
+    return placeholderFiles().length > 0;
+  } catch {
+    return true;
+  }
+}
+
+function withId(request: IdRequest, act: (id: number) => Thread | null): Thread | null {
+  const id = Number(request.params.id);
+  return Number.isSafeInteger(id) && id > 0 ? act(id) : null;
+}
+
+function threadResponse(thread: Thread | null): Response {
+  return thread === null ? notFound() : Response.json(thread);
+}
+
+async function parseBody<T>(request: Request, schema: z.ZodType<T>): Promise<T | null> {
+  try {
+    const parsed = schema.safeParse(await request.json());
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
+function notFound(): Response {
+  return Response.json({ error: "not_found" }, { status: 404 });
+}
+
+function badRequest(): Response {
+  return Response.json({ error: "bad_request" }, { status: 400 });
+}
