@@ -1,7 +1,7 @@
 import { $ } from "bun";
 import { join } from "node:path";
 import { build, CALENDAR_BINARY, DIST, SERVICE_BINARY } from "./build.ts";
-import { APP, LAUNCH_AGENT, LAUNCH_AGENT_PLIST, LAUNCH_AGENT_SOURCE, MINI, onMini, PM2, quote, ROOT, TAILSCALE } from "./mini.ts";
+import { APP, checkOnMini, LAUNCH_AGENT, LAUNCH_AGENT_PLIST, LAUNCH_AGENT_SOURCE, MINI, onMini, PM2, ROOT, TAILSCALE } from "./mini.ts";
 
 const REPO = join(import.meta.dir, "..");
 const BUNDLE = join(DIST, "bundle");
@@ -23,7 +23,7 @@ await upload();
 await switchRelease();
 const pid = await waitForOneStableCopy();
 const address = await publishOnTailnet();
-const check = await onMini(`cd ${ROOT}; env ${appEnvironment()} ${APP.script} check`).nothrow();
+const check = await checkOnMini();
 
 console.log(`\nDeployed ${release} to the Mini.`);
 console.log(`Service online under pm2, one copy, service pid ${pid}.`);
@@ -110,10 +110,4 @@ async function publishOnTailnet(): Promise<string> {
   const page = await fetch(address, { signal: AbortSignal.timeout(60_000) });
   if (!page.ok) throw new Error(`${address} answered ${page.status}`);
   return address;
-}
-
-function appEnvironment(): string {
-  return Object.entries(APP.env)
-    .map(([key, value]) => `${key}=${quote(value)}`)
-    .join(" ");
 }

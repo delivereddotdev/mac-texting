@@ -27,3 +27,10 @@ export function onMini(script: string) {
 export function quote(value: string): string {
   return `'${value.replaceAll("'", `'\\''`)}'`;
 }
+
+export function checkOnMini() {
+  const environment = Object.entries(APP.env)
+    .map(([key, value]) => `${key}=${quote(value)}`)
+    .join(" ");
+  return onMini(`cd ${ROOT}; env ${environment} ${APP.script} check`).nothrow();
+}
