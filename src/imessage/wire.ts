@@ -1,173 +1,114 @@
 import { z } from "zod";
-import { parseInstant } from "../clock.ts";
-import type {
-  LeadHandle,
-  MessageGuid,
-  ThisAccountChange,
-  SeenMessage,
-  SendOutcome,
-} from "../conversations/index.ts";
+import { findContactByPhone, parsePhone, type ContactId, type IncomingRow, type SendOutcome } from "../conversations/index.ts";
+import type { RpcReply } from "./rpc.ts";
 
 const Routing = z.object({
   id: z.number().int(),
-
-  type: z.string().optional(),
   is_group: z.boolean(),
   participants: z.array(z.string()),
+  type: z.string().optional(),
 });
 
 const Content = z.object({
-  guid: z.string(),
+  guid: z.string().min(1),
   is_from_me: z.boolean(),
-  text: z.string(),
-  created_at: z.string(),
-  destination_caller_id: z.string().optional(),
-  attachments: z.array(z.unknown()),
+  text: z.string().nullable().catch(""),
+  created_at: z.iso.datetime({ offset: true }),
+  attachments: z.array(z.unknown()).catch([]),
 });
 
-const Change = z.object({
-  guid: z.string(),
-  is_from_me: z.boolean(),
-  created_at: z.string(),
-  edited_at: z.string().optional(),
-  unsent_at: z.string().optional(),
-});
+export type Gated =
+  | { kind: "unreadable" }
+  | { kind: "dropped"; rowid: number }
+  | { kind: "contact"; rowid: number; contactId: ContactId; fromMe: boolean; row: IncomingRow };
 
-export type PrivacyGateResult =
-  | { kind: "skip" }
-  | { kind: "row"; rowid: number; message: SeenMessage | null }
-  | { kind: "change"; change: ThisAccountChange };
-
-export function privacyGate(
-  message: unknown,
-  leadHandleFor: (participant: string) => LeadHandle | null,
-  businessNumber: string,
-): PrivacyGateResult {
+export function privacyGate(message: unknown): Gated {
   const routing = Routing.safeParse(message);
-  if (!routing.success) return { kind: "skip" };
-  const { id, type, is_group, participants } = routing.data;
-  const only = participants.length === 1 && !is_group ? participants[0] : undefined;
-  const handle = only === undefined ? null : leadHandleFor(only);
-
-  if (type !== undefined) {
-    if (handle === null || (type !== "edited" && type !== "unsent")) return { kind: "skip" };
-    const change = Change.safeParse(message);
-    if (!change.success || !change.data.is_from_me) return { kind: "skip" };
-    const { guid, created_at, edited_at, unsent_at } = change.data;
-    return {
-      kind: "change",
-      change: {
-        handle,
-        guid: guid as MessageGuid,
-        at: parseInstant(unsent_at ?? edited_at ?? created_at),
-        change: type,
-      },
-    };
-  }
-
-  if (handle === null) return { kind: "row", rowid: id, message: null };
+  if (!routing.success) return { kind: "unreadable" };
+  const { id, is_group, participants, type } = routing.data;
+  const only = !is_group && participants.length === 1 ? participants[0] : undefined;
+  const phone = only === undefined ? null : parsePhone(only);
+  const contactId = phone === null ? null : findContactByPhone(phone);
+  if (contactId === null || type !== undefined) return { kind: "dropped", rowid: id };
   const content = Content.safeParse(message);
-  if (!content.success) return { kind: "row", rowid: id, message: null };
-  const { guid, is_from_me, text, created_at, destination_caller_id, attachments } = content.data;
-  const base = { handle, guid: guid as MessageGuid, at: parseInstant(created_at), text };
+  if (!content.success) return { kind: "dropped", rowid: id };
+  const { guid, is_from_me, text, created_at, attachments } = content.data;
   return {
-    kind: "row",
+    kind: "contact",
     rowid: id,
-    message: is_from_me
-      ? {
-          ...base,
-          from: "this_account",
-          viaBusinessNumber:
-            destination_caller_id === undefined ? null : destination_caller_id === businessNumber,
-        }
-      : { ...base, from: "parent", attachments: attachments.length },
+    contactId,
+    fromMe: is_from_me,
+    row: { guid, text: text ?? "", at: new Date(created_at).toISOString(), hasAttachments: attachments.length > 0 },
   };
-}
-
-export type RpcReply =
-  | { kind: "result"; result: unknown }
-  | { kind: "error"; code: number; message: string; data: unknown }
-  | { kind: "lost_before_write" }
-  | { kind: "lost_after_write" };
-
-const SendResult = z.object({
-  ok: z.literal(true),
-  id: z.number().int().optional(),
-  guid: z.string().optional(),
-});
-const Delivery = z.object({ retry_safe: z.boolean(), disposition: z.string() });
-
-const INVALID_PARAMS = -32602;
-
-const SERVER_BUSY = -32000;
-
-export function sentRowid(reply: RpcReply): number | null {
-  if (reply.kind !== "result") return null;
-  const result = SendResult.safeParse(reply.result);
-  return result.success ? (result.data.id ?? null) : null;
-}
-
-export function toSendOutcome(reply: RpcReply): SendOutcome {
-  switch (reply.kind) {
-    case "result": {
-      const result = SendResult.safeParse(reply.result);
-      return result.success
-        ? { kind: "sent", guid: (result.data.guid ?? null) as MessageGuid | null }
-        : { kind: "unknown", detail: "unreadable_send_result" };
-    }
-    case "lost_after_write":
-      return { kind: "unknown", detail: "no_reply_after_write" };
-    case "lost_before_write":
-      return { kind: "not_sent", retryable: true, detail: "imsg_not_running" };
-    case "error": {
-      const delivery = Delivery.safeParse(reply.data);
-      if (delivery.success && delivery.data.retry_safe) {
-        return { kind: "not_sent", retryable: true, detail: delivery.data.disposition };
-      }
-      if (reply.code === INVALID_PARAMS) {
-        return { kind: "not_sent", retryable: false, detail: "invalid_params" };
-      }
-      if (reply.code === SERVER_BUSY) {
-        return { kind: "not_sent", retryable: true, detail: "server_busy" };
-      }
-      return {
-        kind: "unknown",
-        detail: delivery.success ? delivery.data.disposition : `error_${reply.code}`,
-      };
-    }
-  }
-}
-
-export function blocksSendLane(reply: RpcReply): boolean {
-  if (reply.kind !== "error") return false;
-  const delivery = Delivery.safeParse(reply.data);
-  return (
-    reply.code === -32004 || (delivery.success && delivery.data.disposition === "still_in_flight")
-  );
-}
-
-const Status = z.object({
-  database: z.object({ ready: z.boolean(), error: z.string().optional() }),
-});
-
-export function readStatus(reply: RpcReply): { ready: boolean; error: string | null } | null {
-  if (reply.kind !== "result") return null;
-  const status = Status.safeParse(reply.result);
-  return status.success
-    ? { ready: status.data.database.ready, error: status.data.database.error ?? null }
-    : null;
 }
 
 export const Notification = z.discriminatedUnion("method", [
   z.object({ method: z.literal("message"), params: z.object({ message: z.unknown() }) }),
-  z.object({
-    method: z.literal("watch.overflow"),
-    params: z.object({ resume_after_rowid: z.number().int() }),
-  }),
+  z.object({ method: z.literal("watch.overflow"), params: z.object({ resume_after_rowid: z.number().int() }) }),
 ]);
 
-export const AfterPage = z.object({
-  messages: z.array(z.unknown()),
-  next_rowid: z.number().int(),
-  has_more: z.boolean(),
+const Status = z.object({ database: z.object({ ready: z.boolean() }) });
+
+export function databaseReady(reply: RpcReply): boolean | null {
+  if (reply.kind !== "result") return null;
+  const status = Status.safeParse(reply.result);
+  return status.success ? status.data.database.ready : null;
+}
+
+export const DATABASE_UNAVAILABLE = -32002;
+
+const SendResult = z.object({ ok: z.literal(true), guid: z.string().optional() });
+
+const Delivery = z.object({
+  retry_safe: z.boolean().optional(),
+  disposition: z.string().optional(),
+  transport: z.string().optional(),
 });
+
+const INVALID_PARAMS = -32602;
+const DISPATCH_FAILED = -32603;
+const LANE_BLOCKED = -32004;
+
+export type SendVerdict = {
+  outcome: SendOutcome;
+  permission: "ok" | "needs_permission" | null;
+  restartImsg: boolean;
+};
+
+export function judgeSend(reply: RpcReply): SendVerdict {
+  switch (reply.kind) {
+    case "result": {
+      const result = SendResult.safeParse(reply.result);
+      return result.success
+        ? { outcome: { kind: "sent", guid: result.data.guid ?? null }, permission: "ok", restartImsg: false }
+        : { outcome: { kind: "in_doubt", failure: "unreadable_result" }, permission: null, restartImsg: false };
+    }
+    case "lost_before_write":
+      return { outcome: { kind: "not_sent", failure: "imsg_down" }, permission: null, restartImsg: false };
+    case "lost_after_write":
+      return { outcome: { kind: "in_doubt", failure: "no_reply" }, permission: null, restartImsg: true };
+    case "error": {
+      const delivery = Delivery.safeParse(reply.data);
+      const disposition = delivery.success ? delivery.data.disposition : undefined;
+      if (reply.code === LANE_BLOCKED) {
+        return { outcome: { kind: "not_sent", failure: "imsg_busy" }, permission: null, restartImsg: true };
+      }
+      if (delivery.success && delivery.data.retry_safe === true) {
+        const blocked = reply.code === DISPATCH_FAILED && disposition === "not_started";
+        return {
+          outcome: { kind: "not_sent", failure: blocked ? "blocked_by_macos" : (disposition ?? "not_started") },
+          permission: blocked ? "needs_permission" : null,
+          restartImsg: false,
+        };
+      }
+      if (reply.code === INVALID_PARAMS) {
+        return { outcome: { kind: "not_sent", failure: "bad_params" }, permission: null, restartImsg: false };
+      }
+      return {
+        outcome: { kind: "in_doubt", failure: disposition ?? `error_${reply.code}` },
+        permission: null,
+        restartImsg: disposition === "still_in_flight",
+      };
+    }
+  }
+}

@@ -1,9 +1,129 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
+import { randomUUID } from "node:crypto";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
-import { FakeMessages, type FakeRow, type SendBehavior } from "./messages-db.ts";
 
-type Params = Record<string, unknown>;
-type Spec = Record<string, "int" | "string" | "bool" | "strings">;
+export type SendBehavior = "deliver" | "blocked" | "may_have_completed" | "hang" | "hang_unsent" | "crash";
+
+type NewRow = {
+  participants: string[];
+  is_group: boolean;
+  sender: string;
+  is_from_me: boolean;
+  text: string;
+  attachments: { filename: string }[];
+  guid: string;
+  created_at: string;
+};
+
+export type FakeRow = NewRow & { id: number; chat_id: number; chat_identifier: string; chat_guid: string };
+
+type Line = { row: NewRow } | { plan: SendBehavior } | { used: number } | { database: "ready" | "unavailable" };
+
+type Snapshot = { rows: FakeRow[]; plans: { line: number; behavior: SendBehavior }[]; databaseReady: boolean };
+
+const FIRST_ROWID = 41_000;
+const THIS_ACCOUNT = "+14155550180";
+
+export class FakeMessages {
+  readonly file: string;
+
+  constructor(file: string) {
+    this.file = file;
+    if (!existsSync(file)) writeFileSync(file, "");
+  }
+
+  parentTexts(from: string, text: string, attachments = 0): string {
+    return this.#addRow({
+      participants: [from],
+      is_group: false,
+      sender: from,
+      is_from_me: false,
+      text,
+      attachments: Array.from({ length: attachments }, (_, i) => ({ filename: `photo-${i}.heic` })),
+    });
+  }
+
+  operatorTypes(to: string, text: string): string {
+    return this.#addRow({ participants: [to], is_group: false, sender: THIS_ACCOUNT, is_from_me: true, text, attachments: [] });
+  }
+
+  otherChat(participants: string[], text: string): string {
+    return this.#addRow({
+      participants,
+      is_group: participants.length > 1,
+      sender: participants[0] ?? "",
+      is_from_me: false,
+      text,
+      attachments: [],
+    });
+  }
+
+  writeSentRow(to: string, text: string): FakeRow {
+    const guid = this.#addRow({ participants: [to], is_group: false, sender: THIS_ACCOUNT, is_from_me: true, text, attachments: [] });
+    const row = this.read().rows.find((r) => r.guid === guid);
+    if (row === undefined) throw new Error("the sent row vanished");
+    return row;
+  }
+
+  planSend(behavior: SendBehavior): void {
+    this.#append({ plan: behavior });
+  }
+
+  markUsed(line: number): void {
+    this.#append({ used: line });
+  }
+
+  setDatabase(ready: boolean): void {
+    this.#append({ database: ready ? "ready" : "unavailable" });
+  }
+
+  textsTo(phone: string): string[] {
+    return this.read()
+      .rows.filter((r) => r.is_from_me && !r.is_group && r.participants[0] === phone)
+      .map((r) => r.text);
+  }
+
+  read(): Snapshot {
+    const lines = readFileSync(this.file, "utf8")
+      .split("\n")
+      .filter((l) => l.length > 0)
+      .map((l) => JSON.parse(l) as Line);
+    const rows: FakeRow[] = [];
+    const chats = new Map<string, number>();
+    const plans: Snapshot["plans"] = [];
+    const used = new Set<number>();
+    let databaseReady = true;
+    lines.forEach((line, index) => {
+      if ("row" in line) {
+        const key = line.row.participants.join(",");
+        const chatId = chats.get(key) ?? chats.size + 1;
+        chats.set(key, chatId);
+        const identifier = line.row.is_group ? `chat${chatId}` : (line.row.participants[0] ?? "");
+        rows.push({
+          ...line.row,
+          id: FIRST_ROWID + rows.length,
+          chat_id: chatId,
+          chat_identifier: identifier,
+          chat_guid: `any;${line.row.is_group ? "+" : "-"};${identifier}`,
+        });
+      } else if ("plan" in line) plans.push({ line: index, behavior: line.plan });
+      else if ("used" in line) used.add(line.used);
+      else databaseReady = line.database === "ready";
+    });
+    return { rows, plans: plans.filter((p) => !used.has(p.line)), databaseReady };
+  }
+
+  #addRow(row: Omit<NewRow, "guid" | "created_at">): string {
+    const guid = randomUUID().toUpperCase();
+    this.#append({ row: { ...row, guid, created_at: new Date().toISOString() } });
+    return guid;
+  }
+
+  #append(line: Line): void {
+    appendFileSync(this.file, `${JSON.stringify(line)}\n`);
+  }
+}
 
 class RpcError extends Error {
   readonly code: number;
@@ -15,322 +135,169 @@ class RpcError extends Error {
   }
 }
 
-const dbFile = process.env.FAKE_IMSG_DB;
-if (process.argv[2] !== "rpc" || !dbFile) {
-  process.stderr.write("usage: FAKE_IMSG_DB=<file> fake-imsg rpc\n");
-  process.exit(2);
-}
-const db = new FakeMessages(dbFile, process.env.FAKE_IMSG_ACCOUNT);
-const OTHER_NUMBER = "+19725550111";
+function serveRpc(db: FakeMessages): void {
+  const blockedMs = Number(process.env.FAKE_IMSG_BLOCKED_MS ?? 1_500);
+  const subscriptions = new Map<number, { cursor: number }>();
+  let nextSubscription = 1;
+  let sendLane: Promise<unknown> = Promise.resolve();
 
-function write(message: object): void {
-  process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
-}
+  const write = (message: object) => process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
 
-function checkParams(params: Params, spec: Spec, aliases: Record<string, string> = {}): Params {
-  const out: Params = {};
-  for (const [rawKey, value] of Object.entries(params)) {
-    const key = aliases[rawKey] ?? rawKey;
-    const type = spec[key];
-    const ok =
-      (type === "int" && Number.isInteger(value)) ||
-      (type === "string" && typeof value === "string") ||
-      (type === "bool" && typeof value === "boolean") ||
-      (type === "strings" && Array.isArray(value) && value.every((v) => typeof v === "string"));
-    if (!ok) throw new RpcError(-32602, `invalid params: ${rawKey}`);
-    out[key] = value;
-  }
-  return out;
-}
+  const unavailable = () =>
+    new RpcError(-32002, "Database unavailable", {
+      retryable: true,
+      path: db.file,
+      detail: "The configured Messages database could not be opened read-only. Verify the path and grant Full Disk Access to the supervising process, then retry.",
+    });
 
-function statusSnapshot() {
-  const ready = db.read().databaseReady;
-  return {
-    version: "0.0.0-fake",
-    protocol_version: 1,
-    database: ready
-      ? { path: dbFile, ready: true, features: {} }
-      : {
-          path: dbFile,
-          ready: false,
-          error: "Full Disk Access is needed to read the Messages database.",
-        },
-    bridge: { ready: false },
-    contacts: { available: false },
+  const status = () => {
+    const ready = db.read().databaseReady;
+    return {
+      version: "0.21.1-fake",
+      protocol_version: 1,
+      database: ready
+        ? { ready: true, path: db.file, features: {} }
+        : { ready: false, path: db.file, error: "The configured Messages database could not be opened read-only." },
+      contacts: { available: false },
+      bridge: { ready: false },
+    };
   };
-}
 
-function toPayload(row: FakeRow, withAttachments: boolean): Record<string, unknown> {
-  const payload: Record<string, unknown> = {
-    ...row,
-    attachments: withAttachments ? row.attachments : [],
+  const payload = (row: FakeRow) => {
+    const base = {
+      id: row.id,
+      guid: row.guid,
+      chat_id: row.chat_id,
+      chat_guid: row.chat_guid,
+      chat_identifier: row.chat_identifier,
+      chat_name: "",
+      participants: row.participants,
+      is_group: row.is_group,
+      is_from_me: row.is_from_me,
+      sender: row.sender,
+      text: row.text,
+      created_at: row.created_at,
+      attachments: row.attachments,
+      reactions: [],
+    };
+    return row.is_from_me ? base : { ...base, is_read: false };
   };
-  if (!row.is_from_me) delete payload.destination_caller_id;
-  return payload;
-}
 
-function requireDatabase(): void {
-  if (!db.read().databaseReady) {
-    throw new RpcError(-32002, "database unavailable", "Messages database is not readable");
-  }
-}
-
-type Subscription = {
-  id: number;
-  cursor: number;
-  changesAfter: number;
-  bufferLimit: number;
-  attachments: boolean;
-};
-const subscriptions = new Map<number, Subscription>();
-let nextSubscription = 1;
-
-function pump(): void {
-  if (subscriptions.size === 0) return;
-  const snap = db.read();
-  for (const sub of subscriptions.values()) {
-    const fresh = snap.rows.filter((r) => r.id > sub.cursor);
-    const batch = fresh.slice(0, sub.bufferLimit);
-    for (const row of batch) {
-      write({
-        method: "message",
-        params: { subscription: sub.id, message: toPayload(row, sub.attachments) },
-      });
-      sub.cursor = row.id;
+  setInterval(() => {
+    if (subscriptions.size === 0) return;
+    const snapshot = db.read();
+    if (!snapshot.databaseReady) return;
+    for (const [id, subscription] of subscriptions) {
+      for (const row of snapshot.rows.filter((r) => r.id > subscription.cursor)) {
+        write({ method: "message", params: { subscription: id, message: payload(row) } });
+        subscription.cursor = row.id;
+      }
     }
-    if (fresh.length > sub.bufferLimit) {
-      write({
-        method: "watch.overflow",
-        params: {
-          subscription: sub.id,
-          resume_after_rowid: sub.cursor,
-          reason: "buffer_limit_exceeded",
-          terminal: true,
-        },
-      });
-      subscriptions.delete(sub.id);
-      continue;
-    }
-    for (const change of snap.changes.filter((c) => c.line > sub.changesAfter)) {
-      sub.changesAfter = change.line;
-      const row = snap.rows.find((r) => r.guid === change.guid);
-      if (row === undefined) continue;
-      const at = change.type === "edited" ? { edited_at: change.at } : { unsent_at: change.at };
-      write({
-        method: "message",
-        params: {
-          subscription: sub.id,
-          message: {
-            ...toPayload(row, sub.attachments),
-            text: change.text,
-            type: change.type,
-            ...at,
-          },
-        },
-      });
-    }
-  }
-}
-setInterval(pump, 50).unref();
+  }, 50);
 
-let laneBlocked = false;
-let lane: Promise<unknown> = Promise.resolve();
-
-function deliveryError(disposition: string, retrySafe: boolean): RpcError {
-  return new RpcError(retrySafe ? -32603 : -32001, `send ${disposition}`, {
-    retry_safe: retrySafe,
-    disposition,
-    transport: "applescript",
-    operation: "send",
-    detail: "redacted",
-  });
-}
-
-async function send(params: Params): Promise<unknown> {
-  const p = checkParams(
-    params,
-    {
-      to: "string",
-      text: "string",
-      file: "string",
-      service: "string",
-      region: "string",
-      allow_sms_fallback: "bool",
-      transport: "string",
-      chat_id: "int",
-      chat_identifier: "string",
-      chat_guid: "string",
-    },
-    { allowSMSFallback: "allow_sms_fallback" },
-  );
-  if (typeof p.to !== "string" || typeof p.text !== "string") {
-    throw new RpcError(-32602, "invalid params: this fake supports direct text sends only");
-  }
-  if (p.service !== undefined && !["imessage", "sms", "auto"].includes(p.service as string)) {
-    throw new RpcError(-32602, "invalid params: service");
-  }
-  if (laneBlocked) {
-    throw new RpcError(-32004, "mutation lane blocked", {
+  const dispatchFailed = () =>
+    new RpcError(-32603, "Delivery failed before dispatch", {
       retry_safe: true,
+      operation: "send",
       disposition: "not_started",
       transport: "applescript",
-      operation: "send",
-      detail: "an earlier send is still in flight",
+      detail: "Messages automation failed with AppleScript error -1712.",
     });
-  }
-  const snap = db.read();
-  const plan = snap.plans[0];
-  const behavior: SendBehavior = plan?.behavior ?? "deliver";
-  if (plan) db.markUsed(plan.line);
-  const to = p.to;
-  const text = p.text;
-  switch (behavior) {
-    case "deliver": {
-      const row = db.writeSentRow(to, text);
-      return snap.databaseReady
-        ? { ok: true, transport: "applescript", id: row.id, guid: row.guid }
-        : { ok: true, transport: "applescript" };
-    }
-    case "deliver_from_other_number": {
-      const row = db.writeSentRow(to, text, OTHER_NUMBER);
-      return { ok: true, transport: "applescript", id: row.id, guid: row.guid };
-    }
-    case "deliver_unconfirmed":
-      db.writeSentRow(to, text);
-      throw deliveryError("may_have_completed", false);
-    case "not_started":
-      throw deliveryError("not_started", true);
-    case "still_in_flight":
-      db.writeSentRow(to, text);
-      laneBlocked = true;
-      throw deliveryError("still_in_flight", false);
-    case "deliver_then_hang":
-      db.writeSentRow(to, text);
-      return new Promise(() => {});
-    case "crash":
-      process.exit(1);
-  }
-}
 
-async function handle(method: string, params: Params): Promise<unknown> {
-  switch (method) {
-    case "initialize": {
-      const p = checkParams(params, { protocol_version: "int" });
-      if (p.protocol_version !== undefined && p.protocol_version !== 1) {
-        throw new RpcError(-32602, "invalid params: protocol_version");
+  const send = async (params: Record<string, unknown>) => {
+    const { to, text } = params;
+    if (typeof to !== "string" || typeof text !== "string") throw new RpcError(-32602, "Invalid params", "send needs to and text");
+    const snapshot = db.read();
+    const plan = snapshot.plans[0];
+    if (plan !== undefined) db.markUsed(plan.line);
+    switch (plan?.behavior ?? "deliver") {
+      case "deliver": {
+        const row = db.writeSentRow(to, text);
+        return snapshot.databaseReady
+          ? { ok: true, transport: "applescript", id: row.id, guid: row.guid }
+          : { ok: true };
       }
-      return statusSnapshot();
+      case "blocked":
+        await Bun.sleep(blockedMs);
+        throw dispatchFailed();
+      case "may_have_completed":
+        db.writeSentRow(to, text);
+        throw new RpcError(-32001, "Delivery not confirmed", {
+          retry_safe: false,
+          operation: "send",
+          disposition: "may_have_completed",
+          transport: "applescript",
+        });
+      case "hang":
+        db.writeSentRow(to, text);
+        return new Promise(() => {});
+      case "hang_unsent":
+        return new Promise(() => {});
+      case "crash":
+        process.exit(1);
     }
-    case "status":
-      checkParams(params, {});
-      return statusSnapshot();
-    case "watch.subscribe": {
-      const p = checkParams(
-        params,
-        {
-          chat_id: "int",
-          since_rowid: "int",
-          participants: "strings",
-          start: "string",
-          end: "string",
-          attachments: "bool",
-          include_reactions: "bool",
-          debounce_ms: "int",
-          buffer_limit: "int",
+  };
+
+  const handle = async (method: string, params: Record<string, unknown>): Promise<unknown> => {
+    switch (method) {
+      case "initialize":
+        if (params.protocol_version !== undefined && params.protocol_version !== 1) {
+          throw new RpcError(-32602, "Invalid params", `unsupported protocol_version ${params.protocol_version}; supported version is 1`);
+        }
+        return status();
+      case "status":
+        return status();
+      case "watch.subscribe": {
+        const snapshot = db.read();
+        if (!snapshot.databaseReady) throw unavailable();
+        const since = params.since_rowid;
+        const tail = snapshot.rows.at(-1)?.id ?? FIRST_ROWID - 1;
+        const id = nextSubscription++;
+        subscriptions.set(id, { cursor: typeof since === "number" ? since : tail });
+        return { subscription: id, buffer_limit: params.buffer_limit ?? 256 };
+      }
+      case "watch.unsubscribe":
+        subscriptions.delete(Number(params.subscription));
+        return { ok: true };
+      case "send": {
+        const result = sendLane.then(() => send(params));
+        sendLane = result.catch(() => undefined);
+        return result;
+      }
+      default:
+        throw new RpcError(-32601, "Method not found", method);
+    }
+  };
+
+  createInterface({ input: process.stdin })
+    .on("line", (line) => {
+      let request: { id?: unknown; method?: unknown; params?: unknown };
+      try {
+        request = JSON.parse(line) as typeof request;
+      } catch {
+        write({ id: null, error: { code: -32700, message: "Parse error" } });
+        return;
+      }
+      const { id, method } = request;
+      const params = (request.params ?? {}) as Record<string, unknown>;
+      if (typeof method !== "string") return;
+      handle(method, params).then(
+        (result) => id !== undefined && write({ id, result }),
+        (error: unknown) => {
+          if (id === undefined) return;
+          const e = error instanceof RpcError ? error : new RpcError(-32603, "Internal error");
+          write({ id, error: { code: e.code, message: e.message, data: e.data } });
         },
-        { debounceMs: "debounce_ms", bufferLimit: "buffer_limit" },
       );
-      const bufferLimit = (p.buffer_limit as number | undefined) ?? 256;
-      if (bufferLimit < 1 || bufferLimit > 4096)
-        throw new RpcError(-32602, "invalid params: buffer_limit");
-      if (p.chat_id !== undefined || p.participants !== undefined) {
-        throw new RpcError(-32602, "invalid params: this fake watches all chats only");
-      }
-      requireDatabase();
-      const snap = db.read();
-      const since = (p.since_rowid as number | undefined) ?? 0;
-      const tail = snap.rows.at(-1)?.id ?? 0;
-      const sub: Subscription = {
-        id: nextSubscription++,
-        cursor: since === 0 ? tail : since === -1 ? 0 : since,
-        changesAfter: Math.max(
-          -1,
-          ...snap.changes.map((c) => c.line),
-          ...snap.plans.map((pl) => pl.line),
-        ),
-        bufferLimit,
-        attachments: p.attachments === true,
-      };
-      subscriptions.set(sub.id, sub);
-      return { subscription: sub.id, buffer_limit: bufferLimit };
-    }
-    case "watch.unsubscribe": {
-      const p = checkParams(params, { subscription: "int" });
-      subscriptions.delete(p.subscription as number);
-      return { ok: true };
-    }
-    case "messages.after": {
-      const p = checkParams(params, {
-        since_rowid: "int",
-        chat_id: "int",
-        limit: "int",
-        attachments: "bool",
-        convert_attachments: "bool",
-        include_reactions: "bool",
-      });
-      const since = p.since_rowid;
-      if (typeof since !== "number" || since < 0)
-        throw new RpcError(-32602, "invalid params: since_rowid");
-      const limit = (p.limit as number | undefined) ?? 100;
-      if (limit < 1 || limit > 500) throw new RpcError(-32602, "invalid params: limit");
-      requireDatabase();
-      const rows = db.read().rows.filter((r) => r.id > since);
-      const page = rows.slice(0, limit);
-      return {
-        messages: page.map((r) => toPayload(r, p.attachments === true)),
-        next_rowid: page.at(-1)?.id ?? since,
-        has_more: rows.length > limit,
-      };
-    }
-    case "send": {
-      const result = lane.then(() => send(params));
-      lane = result.catch(() => undefined);
-      return result;
-    }
-    default:
-      throw new RpcError(-32601, "method not found");
-  }
+    })
+    .on("close", () => void sendLane.then(() => process.exit(0)));
 }
 
-const input = createInterface({ input: process.stdin });
-input.on("line", (line) => {
-  let request: { id?: unknown; method?: unknown; params?: unknown };
-  try {
-    request = JSON.parse(line) as typeof request;
-  } catch {
-    write({ id: null, error: { code: -32700, message: "parse error" } });
-    return;
+if (import.meta.main) {
+  const file = process.env.FAKE_IMSG_DB;
+  if (process.argv[2] !== "rpc" || !file) {
+    process.stderr.write("usage: FAKE_IMSG_DB=<file> fake-imsg.ts rpc\n");
+    process.exit(2);
   }
-  const { id, method } = request;
-  const params = request.params ?? {};
-  if (
-    typeof method !== "string" ||
-    typeof params !== "object" ||
-    Array.isArray(params) ||
-    params === null
-  ) {
-    if (id !== undefined) write({ id, error: { code: -32600, message: "invalid request" } });
-    return;
-  }
-  handle(method, params as Params).then(
-    (result) => {
-      if (id !== undefined) write({ id, result });
-    },
-    (error: unknown) => {
-      if (id === undefined) return;
-      const e = error instanceof RpcError ? error : new RpcError(-32603, "internal error");
-      write({ id, error: { code: e.code, message: e.message, data: e.data } });
-    },
-  );
-});
-input.on("close", () => process.exit(0));
+  serveRpc(new FakeMessages(file));
+}

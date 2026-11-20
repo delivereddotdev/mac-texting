@@ -1,117 +1,108 @@
-import { now } from "../clock.ts";
-import { messagesConfig } from "../config.ts";
+import { config } from "../config.ts";
 import {
-  catchUpStart,
-  leadHandleFor,
-  observeChange,
-  observeRow,
-  restartWatchBefore,
-  watchResumePoint,
-  type CatchUpWork,
+  recordOwnAccountText,
+  recordParentText,
+  recordSendOutcome,
   type SendOutcome,
   type SendTicket,
 } from "../conversations/index.ts";
-import { code, log, ref } from "../log.ts";
-import type { Instant, Stoppable } from "../primitives.ts";
-import { ImsgChild } from "./rpc.ts";
-import {
-  AfterPage,
-  blocksSendLane,
-  Notification,
-  privacyGate,
-  readStatus,
-  sentRowid,
-  toSendOutcome,
-} from "./wire.ts";
+import { code, log } from "../log.ts";
+import { readSetting, writeSetting } from "../store/index.ts";
+import { ImsgChild, type RpcReply } from "./rpc.ts";
+import { DATABASE_UNAVAILABLE, Notification, databaseReady, judgeSend, privacyGate } from "./wire.ts";
 
-export type MessagesStatus = {
-  child: "running" | "starting" | "down";
+export type MessagesReadHealth = "ok" | "needs_full_disk_access" | "down";
+export type MessagesSendHealth = "ok" | "needs_permission" | "untested";
 
-  database: "ready" | "unavailable";
-  watching: boolean;
-
-  sendLane: "open" | "blocked";
-  lastStatusAt: Instant | null;
-
-  detail: string | null;
-};
-
-const STATUS_EVERY_MS = 60_000;
+const STATUS_EVERY_MS = 30_000;
+const READ_TIMEOUT_MS = 20_000;
+const SEND_TIMEOUT_MS = 300_000;
 const RESTART_FIRST_MS = 1_000;
 const RESTART_MAX_MS = 60_000;
-const SEND_TIMEOUT_MS = 30_000;
-const READ_TIMEOUT_MS = 30_000;
 
 let child: ImsgChild | null = null;
-let stopping = false;
+let running = false;
+let readHealth: MessagesReadHealth = "down";
+let watching = false;
 let restartDelay = RESTART_FIRST_MS;
-let restartTimer: NodeJS.Timeout | undefined;
-let status: MessagesStatus = {
-  child: "down",
-  database: "unavailable",
-  watching: false,
-  sendLane: "open",
-  lastStatusAt: null,
-  detail: null,
-};
+let restartTimer: Timer | undefined;
+let statusTimer: Timer | undefined;
+let sendLane: Promise<unknown> = Promise.resolve();
 
-export function startMessages(): Stoppable {
-  stopping = false;
+export function startMessages(): void {
+  running = true;
+  readHealth = "down";
+  restartDelay = RESTART_FIRST_MS;
   launch();
-  const statusTimer = setInterval(() => void refresh(), STATUS_EVERY_MS);
-  return {
-    async stop() {
-      stopping = true;
-      clearInterval(statusTimer);
-      clearTimeout(restartTimer);
-      await child?.stop();
-    },
-  };
+  statusTimer = setInterval(() => void refresh(), STATUS_EVERY_MS);
+}
+
+export async function stopMessages(): Promise<void> {
+  running = false;
+  clearInterval(statusTimer);
+  clearTimeout(restartTimer);
+  await child?.stop();
+  await sendLane;
+  child = null;
+}
+
+export function messagesHealth(): { read: MessagesReadHealth; send: MessagesSendHealth } {
+  const send = readSetting("messages_send");
+  return { read: readHealth, send: send === "ok" || send === "needs_permission" ? send : "untested" };
+}
+
+export function send(ticket: SendTicket): Promise<SendOutcome> {
+  const result = sendLane.then(() => sendNow(ticket));
+  sendLane = result.catch(() => undefined);
+  return result;
+}
+
+export async function probeMessagesRead(): Promise<MessagesReadHealth> {
+  const probe = new ImsgChild(config().imsgBin, { onNotification: () => {}, onExit: () => {} });
+  if (!probe.start()) return "down";
+  const reply = await probe.request("status", {}, READ_TIMEOUT_MS);
+  await probe.stop();
+  return readHealthFrom(reply);
 }
 
 function launch(): void {
-  status = { ...status, child: "starting", watching: false, sendLane: "open" };
-  const imsg = new ImsgChild(messagesConfig().imsgBin, { onNotification, onExit });
+  watching = false;
+  const imsg = new ImsgChild(config().imsgBin, {
+    onNotification: (notification) => {
+      if (child === imsg) onNotification(notification);
+    },
+    onExit: () => {
+      if (child === imsg) onExit();
+    },
+  });
   child = imsg;
-  imsg.start();
+  if (!imsg.start()) {
+    readHealth = "down";
+    log("imsg_start_failed");
+    child = null;
+    scheduleRestart();
+    return;
+  }
   void imsg.request("initialize", { protocol_version: 1 }, READ_TIMEOUT_MS).then((reply) => {
     if (child !== imsg) return;
-    noteStatus(reply);
-    if (reply.kind === "result") status = { ...status, child: "running" };
-    return subscribe(watchResumePoint());
+    const health = readHealthFrom(reply);
+    if (health === "ok") return subscribe(imsg, storedCursor());
+    readHealth = health;
   });
 }
 
 function onExit(): void {
-  status = { ...status, child: "down", watching: false };
-  log("imsg_exited", { restartInMs: stopping ? null : restartDelay });
-  if (stopping) return;
-  restartTimer = setTimeout(launch, restartDelay);
-  restartDelay = Math.min(restartDelay * 2, RESTART_MAX_MS);
+  child = null;
+  watching = false;
+  readHealth = "down";
+  log("imsg_exited", { restartInMs: running ? restartDelay : null });
+  if (running) scheduleRestart();
 }
 
-async function subscribe(since: number | null): Promise<void> {
-  const imsg = child;
-  if (imsg === null) return;
-  const reply = await imsg.request(
-    "watch.subscribe",
-    {
-      debounce_ms: 500,
-      buffer_limit: 1024,
-      attachments: true,
-      ...(since === null ? {} : { since_rowid: since }),
-    },
-    READ_TIMEOUT_MS,
-  );
-  if (child !== imsg) return;
-  if (reply.kind === "result") {
-    status = { ...status, watching: true };
-    restartDelay = RESTART_FIRST_MS;
-    log("watch_started", { fromRow: since });
-  } else {
-    status = { ...status, watching: false };
-    log("watch_failed", { code: reply.kind === "error" ? code(reply.code) : code(reply.kind) });
-  }
+function scheduleRestart(): void {
+  if (!running) return;
+  restartTimer = setTimeout(launch, restartDelay);
+  restartDelay = Math.min(restartDelay * 2, RESTART_MAX_MS);
 }
 
 async function refresh(): Promise<void> {
@@ -119,94 +110,91 @@ async function refresh(): Promise<void> {
   if (imsg === null) return;
   const reply = await imsg.request("status", {}, READ_TIMEOUT_MS);
   if (child !== imsg) return;
-  noteStatus(reply);
-  if (status.database === "ready" && !status.watching) await subscribe(watchResumePoint());
+  const health = readHealthFrom(reply);
+  if (health !== "ok") {
+    readHealth = health;
+    watching = false;
+    return;
+  }
+  if (!watching) await subscribe(imsg, storedCursor());
 }
 
-function noteStatus(reply: Parameters<typeof readStatus>[0]): void {
-  const read = readStatus(reply);
-  if (read === null) return;
-  status = {
-    ...status,
-    database: read.ready ? "ready" : "unavailable",
-    detail: read.error,
-    lastStatusAt: now(),
-  };
+async function subscribe(imsg: ImsgChild, since: number | null): Promise<void> {
+  const reply = await imsg.request(
+    "watch.subscribe",
+    { debounce_ms: 500, buffer_limit: 1024, attachments: true, ...(since === null ? {} : { since_rowid: since }) },
+    READ_TIMEOUT_MS,
+  );
+  if (child !== imsg) return;
+  if (reply.kind === "result") {
+    watching = true;
+    readHealth = "ok";
+    restartDelay = RESTART_FIRST_MS;
+    log("watch_started", { fromRow: since });
+    return;
+  }
+  watching = false;
+  readHealth = reply.kind === "error" && reply.code === DATABASE_UNAVAILABLE ? "needs_full_disk_access" : "down";
+  log("watch_failed", { code: code(reply.kind === "error" ? reply.code : reply.kind) });
+}
+
+function readHealthFrom(reply: RpcReply): MessagesReadHealth {
+  const ready = databaseReady(reply);
+  if (ready === null) return "down";
+  return ready ? "ok" : "needs_full_disk_access";
 }
 
 function onNotification(raw: unknown): void {
   const notification = Notification.safeParse(raw);
   if (!notification.success) return;
   if (notification.data.method === "watch.overflow") {
-    status = { ...status, watching: false };
-    log("watch_overflow", {});
-    void subscribe(notification.data.params.resume_after_rowid);
+    watching = false;
+    log("watch_overflow");
+    const imsg = child;
+    if (imsg !== null) void subscribe(imsg, notification.data.params.resume_after_rowid);
     return;
   }
-  admit(notification.data.params.message);
+  const gated = privacyGate(notification.data.params.message);
+  if (gated.kind === "unreadable") return;
+  if (gated.kind === "contact") {
+    if (gated.fromMe) recordOwnAccountText(gated.contactId, gated.row);
+    else recordParentText(gated.contactId, gated.row);
+  }
+  advanceCursor(gated.rowid);
 }
 
-function admit(message: unknown): void {
-  const gated = privacyGate(message, leadHandleFor, messagesConfig().businessNumber);
-  if (gated.kind === "row") observeRow(gated.rowid, gated.message);
-  else if (gated.kind === "change") observeChange(gated.change);
+function storedCursor(): number | null {
+  const stored = readSetting("imsg_cursor");
+  return stored === null ? null : Number(stored);
 }
 
-function cannotSeeThreads(): boolean {
-  return !status.watching || status.database !== "ready";
+function advanceCursor(rowid: number): void {
+  const current = storedCursor();
+  if (current === null || rowid > current) writeSetting("imsg_cursor", String(rowid));
 }
 
-export async function send(ticket: SendTicket): Promise<SendOutcome> {
+async function sendNow(ticket: SendTicket): Promise<SendOutcome> {
   const imsg = child;
-  if (imsg === null || cannotSeeThreads()) {
-    return { kind: "not_sent", retryable: true, detail: "not_watching" };
-  }
-  const cursorBefore = watchResumePoint();
-  const reply = await imsg.request(
-    "send",
-    { to: ticket.to, text: ticket.text, service: "auto", region: "US" },
-    SEND_TIMEOUT_MS,
-  );
-  const outcome = toSendOutcome(reply);
-  log("send_result", {
-    lead: ref(ticket.to),
-    attempt: ticket.attempt,
-    outcome: code(outcome.kind),
-  });
-  const rowid = sentRowid(reply);
-  const replaced = rowid !== null && cursorBefore !== null && rowid <= cursorBefore;
-  if (replaced) {
-    restartWatchBefore(rowid);
-    log("messages_replaced", {});
-  }
-  const laneBlocked = blocksSendLane(reply);
-  if (child === imsg && (laneBlocked || replaced)) {
-    if (laneBlocked) status = { ...status, sendLane: "blocked" };
-    restartDelay = RESTART_FIRST_MS;
-    void imsg.stop();
-  }
-  return outcome;
-}
-
-export async function catchUp(work: CatchUpWork): Promise<"caught_up" | "try_later"> {
-  const imsg = child;
-  if (imsg === null || !status.watching) return "try_later";
-  let since = catchUpStart(work);
-  if (since === null) return "caught_up";
-  for (;;) {
+  let outcome: SendOutcome;
+  if (imsg === null || readHealth !== "ok" || !watching) {
+    outcome = { kind: "not_sent", failure: "cannot_read_messages" };
+  } else {
     const reply = await imsg.request(
-      "messages.after",
-      { since_rowid: since, limit: 500, attachments: true },
-      READ_TIMEOUT_MS,
+      "send",
+      { to: ticket.to, text: ticket.text, service: "auto", region: "US" },
+      SEND_TIMEOUT_MS,
     );
-    const page = reply.kind === "result" ? AfterPage.safeParse(reply.result) : null;
-    if (page === null || !page.success) return "try_later";
-    for (const message of page.data.messages) admit(message);
-    since = page.data.next_rowid;
-    if (!page.data.has_more) return "caught_up";
+    const verdict = judgeSend(reply);
+    outcome = verdict.outcome;
+    if (verdict.permission !== null) writeSetting("messages_send", verdict.permission);
+    if (verdict.restartImsg && child === imsg) void imsg.stop();
   }
-}
-
-export function messagesStatus(): MessagesStatus {
-  return status;
+  recordSendOutcome(ticket, outcome);
+  log("send_finished", {
+    message: ticket.messageId,
+    contact: ticket.contactId,
+    outcome: code(outcome.kind),
+    failure: outcome.kind === "sent" ? null : code(outcome.failure),
+  });
+  return outcome;
 }
