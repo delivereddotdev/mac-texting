@@ -26,12 +26,19 @@ type NewRow = {
 
 export type FakeRow = NewRow & { id: number; chat_id: number; chat_identifier: string; chat_guid: string };
 
-type Line = { row: NewRow } | { plan: SendBehavior } | { used: number } | { release: true } | { database: "ready" | "unavailable" };
+type Line =
+  | { row: NewRow }
+  | { plan: SendBehavior }
+  | { used: number }
+  | { release: true }
+  | { ownNumber: string }
+  | { database: "ready" | "unavailable" };
 
 type Snapshot = {
   rows: FakeRow[];
   plans: { line: number; behavior: SendBehavior }[];
   releases: number[];
+  ownNumbers: string[];
   databaseReady: boolean;
 };
 
@@ -58,7 +65,11 @@ export class FakeMessages {
   }
 
   operatorTypes(to: string, text: string): string {
-    return this.#addRow({ participants: [to], is_group: false, sender: THIS_ACCOUNT, is_from_me: true, text, attachments: [] });
+    return this.#addThisAccountRow(to, text);
+  }
+
+  isOwnNumber(phone: string): void {
+    this.#append({ ownNumber: phone });
   }
 
   otherChat(participants: string[], text: string): string {
@@ -73,7 +84,7 @@ export class FakeMessages {
   }
 
   writeSentRow(to: string, text: string): FakeRow {
-    const guid = this.#addRow({ participants: [to], is_group: false, sender: THIS_ACCOUNT, is_from_me: true, text, attachments: [] });
+    const guid = this.#addThisAccountRow(to, text);
     const row = this.read().rows.find((r) => r.guid === guid);
     if (row === undefined) throw new Error("the sent row vanished");
     return row;
@@ -111,6 +122,7 @@ export class FakeMessages {
     const plans: Snapshot["plans"] = [];
     const used = new Set<number>();
     const releases: number[] = [];
+    const ownNumbers: string[] = [];
     let databaseReady = true;
     lines.forEach((line, index) => {
       if ("row" in line) {
@@ -128,9 +140,18 @@ export class FakeMessages {
       } else if ("plan" in line) plans.push({ line: index, behavior: line.plan });
       else if ("used" in line) used.add(line.used);
       else if ("release" in line) releases.push(index);
+      else if ("ownNumber" in line) ownNumbers.push(line.ownNumber);
       else databaseReady = line.database === "ready";
     });
-    return { rows, plans: plans.filter((p) => !used.has(p.line)), releases, databaseReady };
+    return { rows, plans: plans.filter((p) => !used.has(p.line)), releases, ownNumbers, databaseReady };
+  }
+
+  #addThisAccountRow(to: string, text: string): string {
+    const guid = this.#addRow({ participants: [to], is_group: false, sender: THIS_ACCOUNT, is_from_me: true, text, attachments: [] });
+    if (this.read().ownNumbers.includes(to)) {
+      this.#addRow({ participants: [to], is_group: false, sender: to, is_from_me: false, text, attachments: [] });
+    }
+    return guid;
   }
 
   #addRow(row: Omit<NewRow, "guid" | "created_at">): string {

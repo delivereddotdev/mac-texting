@@ -105,6 +105,10 @@ function ownTextsLike(contactId: ContactId, row: IncomingRow): { id: number; gui
     );
 }
 
+export function isCopyOfOwnText(contactId: ContactId, row: IncomingRow): boolean {
+  return ownTextsLike(contactId, row).length > 0;
+}
+
 export function claimEcho(contactId: ContactId, row: IncomingRow): boolean {
   const match = ownTextsLike(contactId, row).find((own) => own.guid === null);
   if (match === undefined) return false;

@@ -2,7 +2,7 @@ import { isoAfterSeconds, nowIso } from "../clock.ts";
 import { db, inTransaction } from "../store/index.ts";
 import { aiMayAct, contactRow, effectiveReplyMode, findContactByPhone, getThread, replyMode } from "./contacts.ts";
 import { addEvent } from "./events.ts";
-import { claimEcho, insertSend } from "./sends.ts";
+import { claimEcho, insertSend, isCopyOfOwnText } from "./sends.ts";
 import type { ContactId, IncomingRow, Phone, ReplyMode, SendTicket, Thread } from "./types.ts";
 
 const QUIET_SECONDS = 5;
@@ -49,6 +49,7 @@ export function recordLead(lead: {
 
 export function recordParentText(contactId: ContactId, row: IncomingRow): void {
   inTransaction(() => {
+    if (isCopyOfOwnText(contactId, row)) return;
     const inserted = db().run(
       "INSERT OR IGNORE INTO messages (contact_id, author, text, at, guid, has_attachments) VALUES (?, 'parent', ?, ?, ?, ?)",
       [contactId, row.text, row.at, row.guid, row.hasAttachments ? 1 : 0],

@@ -391,6 +391,26 @@ describe("Messages", () => {
     expect((await app.thread(contactId)).contact.heldByOperator).toBe(false);
   });
 
+  test("on one of Alex's own numbers, the copy of our own text that Messages receives is not the parent speaking", async () => {
+    const OWN = "+14155550180";
+    const app = await start({ prepare: ({ messages }) => messages.isOwnNumber(OWN) });
+    await app.put("/api/reply-mode", { mode: "auto" });
+    const contactId = await app.addLead(OWN);
+    await app.waitForTexts(OWN, 1);
+
+    app.messages.parentTexts(OWN, "Hello");
+    await app.waitForThread(contactId, "parent text stored", (t) => messagesOf(t).length === 2);
+    app.advanceClock(6);
+    await app.waitForTexts(OWN, 2);
+    await settle();
+    app.advanceClock(6);
+    await settle();
+
+    expect(app.messages.read().rows.filter((r) => !r.is_from_me).map((r) => r.text)).toHaveLength(3);
+    expect(messagesOf(await app.thread(contactId)).map((m) => m.author)).toEqual(["auto", "parent", "ai"]);
+    expect(app.openai.requests.filter((r) => r.input.some((i) => i.type === "message"))).toHaveLength(1);
+  });
+
   test("Alex typing the same words as an old unconfirmed send is still Alex, and takes over the thread", async () => {
     const app = await start({ prepare: ({ messages }) => messages.planSend("still_in_flight") });
     await app.put("/api/reply-mode", { mode: "auto" });
