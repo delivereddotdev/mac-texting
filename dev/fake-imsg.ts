@@ -295,11 +295,23 @@ function serveRpc(db: FakeMessages): void {
 
 if (import.meta.main) {
   const file = process.env.FAKE_IMSG_DB;
-  if (process.argv[2] !== "rpc" || !file) {
-    process.stderr.write("usage: FAKE_IMSG_DB=<file> fake-imsg.ts rpc\n");
+  const [command, phone, text] = process.argv.slice(2);
+  const usage = "usage: FAKE_IMSG_DB=<file> fake-imsg.ts rpc | parent <phone> <text> | operator <phone> <text>\n";
+  if (!file) {
+    process.stderr.write(usage);
     process.exit(2);
   }
-  serveRpc(new FakeMessages(file));
-  const parent = process.ppid;
-  setInterval(() => process.ppid !== parent && process.exit(0), 250);
+  const messages = new FakeMessages(file);
+  if (command === "rpc") {
+    serveRpc(messages);
+    const parent = process.ppid;
+    setInterval(() => process.ppid !== parent && process.exit(0), 250);
+  } else if (command === "parent" && phone && text) {
+    messages.parentTexts(phone, text);
+  } else if (command === "operator" && phone && text) {
+    messages.operatorTypes(phone, text);
+  } else {
+    process.stderr.write(usage);
+    process.exit(2);
+  }
 }
