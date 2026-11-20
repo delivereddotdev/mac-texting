@@ -1,0 +1,97 @@
+import type { Author, Delivery, Health, ReplyMode } from "./api.ts";
+
+export const REPLY_MODES: { mode: ReplyMode; name: string; meaning: string }[] = [
+  { mode: "auto", name: "Auto", meaning: "The AI answers parents until a lesson is set." },
+  {
+    mode: "first_only",
+    name: "First only",
+    meaning: "New signups get the fixed first message. Nothing after that.",
+  },
+  { mode: "off", name: "Off", meaning: "Nothing is sent to anyone." },
+];
+
+export function modeName(mode: ReplyMode): string {
+  return REPLY_MODES.find((entry) => entry.mode === mode)!.name;
+}
+
+export const AUTHOR_NAMES: Record<Exclude<Author, "parent">, string> = {
+  ai: "AI",
+  auto: "First message",
+  operator: "You",
+};
+
+export const DELIVERY_WORDS: Record<Exclude<Delivery, "sent">, string> = {
+  sending: "Sending…",
+  not_sent: "Not sent",
+  in_doubt: "May not have sent",
+};
+
+type Problem = { title: string; detail: string };
+
+const HEALTH_WORDS: { [K in keyof Health]: Partial<Record<string, Problem>> } = {
+  messagesRead: {
+    needs_full_disk_access: {
+      title: "Can't read texts",
+      detail: "The Mac Mini needs Full Disk Access turned on for Mac Texting.",
+    },
+    down: { title: "Can't read texts", detail: "Reading Messages on the Mac Mini stopped working." },
+  },
+  messagesSend: {
+    needs_permission: {
+      title: "Can't send texts",
+      detail: "Click Allow on the Messages prompt on the Mac Mini.",
+    },
+    untested: { title: "Sending not tried yet", detail: "No text has gone out from the Mac Mini yet." },
+  },
+  calendar: {
+    needs_permission: {
+      title: "No calendar access",
+      detail: "Click Allow on the Calendar prompt on the Mac Mini.",
+    },
+    calendar_missing: {
+      title: "Calendar missing",
+      detail: "Make a calendar named “Demo Studio” on the Mac Mini.",
+    },
+    down: { title: "Calendar not working", detail: "The calendar helper on the Mac Mini stopped working." },
+  },
+  ai: {
+    no_key: { title: "AI has no key", detail: "The OpenAI key is missing on the Mac Mini." },
+    failing: { title: "AI failing", detail: "Recent AI replies failed." },
+    untested: { title: "AI not tried yet", detail: "The AI hasn't run a reply yet." },
+  },
+  contentIsPlaceholder: {
+    true: {
+      title: "Script and facts are placeholders",
+      detail: "The AI is using draft text until you add the real script and facts.",
+    },
+  },
+  websiteHandoff: {
+    not_built: {
+      title: "Website signups not connected",
+      detail: "New signups don't reach the Mac Mini on their own yet.",
+    },
+  },
+  alertDelivery: {
+    not_built: {
+      title: "Alerts don't reach you",
+      detail: "When the AI flags something, it only shows in the thread.",
+    },
+  },
+};
+
+const NOT_BUILT_YET: (keyof Health)[] = ["websiteHandoff", "alertDelivery"];
+
+function problemsWhere(health: Health, keep: (key: keyof Health) => boolean): Problem[] {
+  return (Object.keys(HEALTH_WORDS) as (keyof Health)[]).filter(keep).flatMap((key) => {
+    const value = String(health[key]);
+    if (value === "ok" || value === "false") return [];
+    return [HEALTH_WORDS[key][value] ?? { title: key, detail: value }];
+  });
+}
+
+export function healthProblems(health: Health): { needsWork: Problem[]; notBuilt: Problem[] } {
+  return {
+    needsWork: problemsWhere(health, (key) => !NOT_BUILT_YET.includes(key)),
+    notBuilt: problemsWhere(health, (key) => NOT_BUILT_YET.includes(key)),
+  };
+}
