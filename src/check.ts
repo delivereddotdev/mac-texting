@@ -10,9 +10,9 @@ import { closeStore, openStore, storePath } from "./store/index.ts";
 type Line = { name: string; ready: boolean; state: string };
 
 const CALENDAR_MEANING: Record<string, string> = {
-  ok: `ok, the "${LESSON_CALENDAR}" calendar is there`,
+  ok: `ok, the ${LESSON_CALENDAR.source} calendar named "${LESSON_CALENDAR.name}" is there`,
   needs_permission: "needs_permission, run authorize-calendar with Alex at the screen",
-  calendar_missing: `calendar_missing, create a calendar named "${LESSON_CALENDAR}"`,
+  calendar_missing: `calendar_missing, no single ${LESSON_CALENDAR.source} calendar named "${LESSON_CALENDAR.name}" was found`,
   down: "down, the calendar helper did not answer",
 };
 

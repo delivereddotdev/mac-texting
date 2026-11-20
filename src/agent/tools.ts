@@ -83,7 +83,7 @@ export function turnTools(turn: Turn): Tool[] {
     }),
     tool({
       name: "read_calendar",
-      description: "List Alex's calendar between two times.",
+      description: "List Alex's calendar between two times. Events you booked show their title and notes. Every other event is only a busy time.",
       parameters: z.object({
         from: z.string().describe("Start, ISO 8601 with offset."),
         to: z.string().describe("End, ISO 8601 with offset."),
@@ -96,7 +96,7 @@ export function turnTools(turn: Turn): Tool[] {
     }),
     tool({
       name: "create_calendar_event",
-      description: `Add an event to the "${LESSON_CALENDAR}" calendar.`,
+      description: `Add an event to Alex's "${LESSON_CALENDAR.name}" calendar.`,
       parameters: z.object({
         title: z.string().min(1),
         start: z.string().describe("ISO 8601 with offset."),
@@ -179,10 +179,9 @@ export function turnTools(turn: Turn): Tool[] {
 }
 
 function describeEvent(event: CalendarEvent) {
-  const ours = event.calendar === LESSON_CALENDAR;
   return {
-    ...(ours ? { id: event.id, title: event.title ?? "", notes: event.notes ?? "" } : {}),
-    calendar: ours ? LESSON_CALENDAR : "other",
+    ...(event.ours ? { id: event.id, title: event.title ?? "", notes: event.notes ?? "" } : {}),
+    bookedByYou: event.ours,
     start: localIsoWithOffset(event.start),
     end: localIsoWithOffset(event.end),
     allDay: event.allDay,

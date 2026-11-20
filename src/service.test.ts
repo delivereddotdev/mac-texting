@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { LESSON_CALENDAR } from "../dev/fake-calendar.ts";
 import { eventsOf, messagesOf, REPO_ROOT, startTestService, type TestService } from "../dev/testkit.ts";
 import { until } from "../dev/until.ts";
 
@@ -330,11 +331,19 @@ describe("AI turns", () => {
     expect(await app.waitForTexts(PARENT, 3)).toHaveLength(3);
   });
 
-  test("the AI books lessons in the Demo Studio calendar and cannot touch events it did not create", async () => {
+  test("the AI books lessons in Alex's Lessons calendar, sees his own events there only as busy times, and cannot change them", async () => {
+    let personalEvent = "";
+    let bookedEarlier = "";
     const app = await start({
       prepare({ calendar }) {
-        calendar.addBusy("Home", "2026-11-24T21:00:00Z", "2026-11-24T22:00:00Z", "Dentist");
-        calendar.addBusy("Demo Studio", "2026-11-25T22:00:00Z", "2026-11-25T23:00:00Z", "Lesson with another family");
+        calendar.addBusy({ name: "Home", source: "iCloud" }, { start: "2026-11-24T21:00:00Z", end: "2026-11-24T22:00:00Z", title: "Dentist", notes: "" });
+        bookedEarlier = calendar.addBookedEarlier({ start: "2026-11-25T22:00:00Z", end: "2026-11-25T23:00:00Z", title: "Free lesson: Mia", notes: "" });
+        personalEvent = calendar.addBusy(LESSON_CALENDAR, {
+          start: "2026-11-26T01:00:00Z",
+          end: "2026-11-26T02:00:00Z",
+          title: "Dinner with Sam",
+          notes: "Bring the gift",
+        });
       },
     });
     await app.put("/api/reply-mode", { mode: "auto" });
@@ -343,7 +352,7 @@ describe("AI turns", () => {
     app.openai.planTurn([
       { call: "read_calendar", args: { from: "2026-11-24T00:00:00-06:00", to: "2026-11-27T00:00:00-06:00" } },
       { call: "create_calendar_event", args: { title: "Free lesson: Leo", start: "2026-11-24T16:00:00-06:00", end: "2026-11-24T17:00:00-06:00", notes: null } },
-      { call: "update_calendar_event", args: { id: "EV-2", title: "Mine now", start: null, end: null, notes: null } },
+      { call: "update_calendar_event", args: { id: personalEvent, title: "Mine now", start: null, end: null, notes: null } },
       { call: "send_message", args: { text: "Booked for Tuesday at 4pm!" } },
     ]);
 
@@ -353,19 +362,39 @@ describe("AI turns", () => {
     await app.waitForTexts(PARENT, 2);
     const thread = await app.waitForThread(contactId, "calendar event recorded", (t) => eventsOf(t).includes("calendar_event_created"));
 
-    expect(app.calendar.events().map((e) => [e.calendar, e.title, e.start])).toEqual([
+    expect(app.calendar.events().map((e) => [e.calendar.name, e.title, e.start])).toEqual([
       ["Home", "Dentist", "2026-11-24T21:00:00Z"],
-      ["Demo Studio", "Lesson with another family", "2026-11-25T22:00:00Z"],
-      ["Demo Studio", "Free lesson: Leo", "2026-11-24T22:00:00Z"],
+      ["Lessons", "Free lesson: Mia", "2026-11-25T22:00:00Z"],
+      ["Lessons", "Dinner with Sam", "2026-11-26T01:00:00Z"],
+      ["Lessons", "Free lesson: Leo", "2026-11-24T22:00:00Z"],
     ]);
     expect(thread.timeline.find((i: any) => i.event === "calendar_event_created").text).toBe(
       "AI added “Free lesson: Leo” to the calendar for Tue, Nov 24, 2026 at 4:00 PM.",
     );
     const outputs = app.openai.requests.flatMap((r) => r.input.filter((i) => i.type === "function_call_output").map((i) => i.output));
-    const calendarView = JSON.parse(outputs[0]!);
-    expect(calendarView.events[0]).toEqual({ calendar: "other", start: "2026-11-24T15:00:00-06:00", end: "2026-11-24T16:00:00-06:00", allDay: false, busy: true });
-    expect(calendarView.events[1].title).toBe("Lesson with another family");
+    expect(JSON.parse(outputs[0]!).events).toEqual([
+      { bookedByYou: false, start: "2026-11-24T15:00:00-06:00", end: "2026-11-24T16:00:00-06:00", allDay: false, busy: true },
+      {
+        id: bookedEarlier,
+        title: "Free lesson: Mia",
+        notes: "",
+        bookedByYou: true,
+        start: "2026-11-25T16:00:00-06:00",
+        end: "2026-11-25T17:00:00-06:00",
+        allDay: false,
+        busy: true,
+      },
+      { bookedByYou: false, start: "2026-11-25T19:00:00-06:00", end: "2026-11-25T20:00:00-06:00", allDay: false, busy: true },
+    ]);
+    expect(JSON.parse(outputs[1]!).created.bookedByYou).toBe(true);
     expect(outputs[2]).toBe("Refused: that event was not created in this thread.");
+    expect(JSON.stringify(app.openai.requests)).not.toContain("Dinner with Sam");
+    expect(JSON.stringify(app.openai.requests)).not.toContain("Bring the gift");
+
+    expect(app.calendar.ask({ op: "update", id: personalEvent, title: "Mine now" })).toEqual({ ok: false, error: "not_ours" });
+    expect(app.calendar.ask({ op: "delete", id: personalEvent })).toEqual({ ok: false, error: "not_ours" });
+    expect(app.calendar.ask({ op: "delete", id: bookedEarlier })).toEqual({ ok: true, deleted: bookedEarlier });
+    expect(app.calendar.events().find((e) => e.id === personalEvent)?.title).toBe("Dinner with Sam");
   });
 });
 

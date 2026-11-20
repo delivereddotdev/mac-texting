@@ -57,8 +57,8 @@ const HEALTH_WORDS: { [K in keyof Health]: Partial<Record<string, Problem | "not
       detail: "At the Mac Mini, have an agent run authorize-calendar, then click Allow Full Access on the prompt.",
     },
     calendar_missing: {
-      title: "Calendar missing",
-      detail: "Make a calendar named “Demo Studio” on the Mac Mini.",
+      title: "Calendar not found",
+      detail: "The Mac Mini cannot find the iCloud calendar named “Lessons”.",
     },
     down: { title: "Calendar not working", detail: "The calendar helper on the Mac Mini stopped working." },
   },

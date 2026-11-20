@@ -1,7 +1,9 @@
 import EventKit
 import Foundation
 
-let lessonCalendarName = "Demo Studio"
+let lessonCalendarName = "Lessons"
+let lessonCalendarSource = "iCloud"
+let ourEventMarker = "mac-texting://lesson"
 let disclaimedMarker = "TEXTING_CALENDAR_DISCLAIMED"
 
 @_silgen_name("responsibility_spawnattrs_setdisclaim")
@@ -54,8 +56,16 @@ func availabilityName(_ a: EKEventAvailability) -> String {
     }
 }
 
+func isLessonCalendar(_ c: EKCalendar) -> Bool {
+    c.title == lessonCalendarName && c.source.title == lessonCalendarSource
+}
+
+func isOurs(_ e: EKEvent) -> Bool {
+    isLessonCalendar(e.calendar) && e.url?.absoluteString == ourEventMarker
+}
+
 func shape(_ e: EKEvent) -> [String: Any] {
-    let ours = e.calendar.title == lessonCalendarName
+    let ours = isOurs(e)
     var out: [String: Any] = [
         "id": e.eventIdentifier ?? "",
         "externalId": e.calendarItemExternalIdentifier ?? "",
@@ -66,6 +76,7 @@ func shape(_ e: EKEvent) -> [String: Any] {
         "availability": availabilityName(e.availability),
         "recurring": e.hasRecurrenceRules,
         "occurrenceStart": iso.string(from: e.occurrenceDate ?? e.startDate),
+        "ours": ours,
     ]
     if ours {
         out["title"] = e.title ?? ""
@@ -75,7 +86,7 @@ func shape(_ e: EKEvent) -> [String: Any] {
 }
 
 func lessonCalendar(_ store: EKEventStore) throws -> EKCalendar {
-    let matches = store.calendars(for: .event).filter { $0.title == lessonCalendarName }
+    let matches = store.calendars(for: .event).filter(isLessonCalendar)
     guard matches.count == 1, let cal = matches.first else {
         throw Failure(code: matches.isEmpty ? "calendar_missing" : "calendar_ambiguous")
     }
@@ -86,7 +97,7 @@ func lessonCalendar(_ store: EKEventStore) throws -> EKCalendar {
 func ownEvent(_ store: EKEventStore, _ body: [String: Any]) throws -> EKEvent {
     guard let id = body["id"] as? String, !id.isEmpty else { throw Failure(code: "bad_input:id") }
     guard let e = store.event(withIdentifier: id) else { throw Failure(code: "not_found") }
-    guard e.calendar.title == lessonCalendarName else { throw Failure(code: "not_ours") }
+    guard isOurs(e) else { throw Failure(code: "not_ours") }
     return e
 }
 
@@ -124,6 +135,7 @@ func run(_ store: EKEventStore, _ body: [String: Any]) async throws -> [String: 
         e.startDate = try date(body, "start")
         e.endDate = try date(body, "end")
         e.notes = body["notes"] as? String
+        e.url = URL(string: ourEventMarker)
         try store.save(e, span: .thisEvent, commit: true)
         return ["event": shape(e)]
     case "update":

@@ -3,9 +3,12 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
 type Access = "not_determined" | "denied" | "restricted" | "full_access" | "write_only";
 
+export type FakeCalendarRef = { name: string; source: string };
+
 type StoredEvent = {
   id: string;
-  calendar: string;
+  calendar: FakeCalendarRef;
+  url: string | null;
   start: string;
   end: string;
   allDay: boolean;
@@ -13,16 +16,21 @@ type StoredEvent = {
   notes: string;
 };
 
-type State = { access: Access; calendars: string[]; events: StoredEvent[]; nextId: number; delayMs: number };
+type State = { access: Access; calendars: FakeCalendarRef[]; events: StoredEvent[]; nextId: number; delayMs: number };
 
-const LESSON_CALENDAR = "Demo Studio";
+export const LESSON_CALENDAR: FakeCalendarRef = { name: "Lessons", source: "iCloud" };
+const OUR_EVENT_MARKER = "mac-texting://lesson";
+
+const isLessonCalendar = (calendar: FakeCalendarRef) =>
+  calendar.name === LESSON_CALENDAR.name && calendar.source === LESSON_CALENDAR.source;
+const isOurs = (event: StoredEvent) => isLessonCalendar(event.calendar) && event.url === OUR_EVENT_MARKER;
 
 export class FakeCalendar {
   readonly file: string;
 
   constructor(file: string) {
     this.file = file;
-    if (!existsSync(file)) this.write({ access: "full_access", calendars: [LESSON_CALENDAR, "Home"], events: [], nextId: 1, delayMs: 0 });
+    if (!existsSync(file)) this.write({ access: "full_access", calendars: [LESSON_CALENDAR, { name: "Home", source: "iCloud" }], events: [], nextId: 1, delayMs: 0 });
   }
 
   read(): State {
@@ -37,7 +45,7 @@ export class FakeCalendar {
     this.write({ ...this.read(), access });
   }
 
-  setCalendars(calendars: string[]): void {
+  setCalendars(calendars: FakeCalendarRef[]): void {
     this.write({ ...this.read(), calendars });
   }
 
@@ -45,15 +53,27 @@ export class FakeCalendar {
     this.write({ ...this.read(), delayMs });
   }
 
-  addBusy(calendar: string, start: string, end: string, title: string): string {
+  addBusy(calendar: FakeCalendarRef, event: { start: string; end: string; title: string; notes: string }): string {
+    return this.add({ ...event, calendar, url: null });
+  }
+
+  addBookedEarlier(event: { start: string; end: string; title: string; notes: string }): string {
+    return this.add({ ...event, calendar: LESSON_CALENDAR, url: OUR_EVENT_MARKER });
+  }
+
+  private add(event: Omit<StoredEvent, "id" | "allDay">): string {
     const state = this.read();
     const id = `EV-${state.nextId}`;
-    this.write({
-      ...state,
-      nextId: state.nextId + 1,
-      events: [...state.events, { id, calendar, start, end, allDay: false, title, notes: "" }],
-    });
+    this.write({ ...state, nextId: state.nextId + 1, events: [...state.events, { id, allDay: false, ...event }] });
     return id;
+  }
+
+  ask(body: Record<string, unknown>): Record<string, unknown> {
+    try {
+      return { ok: true, ...answer(this, body) };
+    } catch (error) {
+      return { ok: false, error: error instanceof Failure ? error.message : "eventkit" };
+    }
   }
 
   events(): StoredEvent[] {
@@ -70,17 +90,18 @@ class Failure extends Error {
 }
 
 function shape(event: StoredEvent) {
-  const ours = event.calendar === LESSON_CALENDAR;
+  const ours = isOurs(event);
   return {
     id: event.id,
     externalId: `X-${event.id}`,
-    calendar: event.calendar,
+    calendar: event.calendar.name,
     start: event.start,
     end: event.end,
     allDay: event.allDay,
     availability: "busy",
     recurring: false,
     occurrenceStart: event.start,
+    ours,
     ...(ours ? { title: event.title, notes: event.notes } : {}),
   };
 }
@@ -98,14 +119,14 @@ function answer(calendar: FakeCalendar, body: Record<string, unknown>): Record<s
     if (state.access !== "full_access") throw new Failure("access_denied");
   };
   const lessonCalendar = () => {
-    const count = state.calendars.filter((name) => name === LESSON_CALENDAR).length;
+    const count = state.calendars.filter(isLessonCalendar).length;
     if (count === 0) throw new Failure("calendar_missing");
     if (count > 1) throw new Failure("calendar_ambiguous");
   };
   const ours = (id: unknown) => {
     const event = state.events.find((e) => e.id === id);
     if (event === undefined) throw new Failure("not_found");
-    if (event.calendar !== LESSON_CALENDAR) throw new Failure("not_ours");
+    if (!isOurs(event)) throw new Failure("not_ours");
     return event;
   };
   switch (body.op) {
@@ -116,12 +137,17 @@ function answer(calendar: FakeCalendar, body: Record<string, unknown>): Record<s
       return { granted: true, access: "full_access" };
     case "calendars":
       allowed();
-      return { calendars: state.calendars.map((name) => ({ name, source: "iCloud", sourceType: "calDAV", writable: true })) };
+      return { calendars: state.calendars.map(({ name, source }) => ({ name, source, sourceType: "calDAV", writable: true })) };
     case "list": {
       allowed();
       const from = isoField(body, "from");
       const to = isoField(body, "to");
-      return { events: state.events.filter((e) => e.end > from && e.start < to).map(shape) };
+      return {
+        events: state.events
+          .filter((e) => e.end > from && e.start < to)
+          .sort((a, b) => a.start.localeCompare(b.start))
+          .map(shape),
+      };
     }
     case "create": {
       allowed();
@@ -130,6 +156,7 @@ function answer(calendar: FakeCalendar, body: Record<string, unknown>): Record<s
       const event: StoredEvent = {
         id: `EV-${state.nextId}`,
         calendar: LESSON_CALENDAR,
+        url: OUR_EVENT_MARKER,
         start: isoField(body, "start"),
         end: isoField(body, "end"),
         allDay: false,

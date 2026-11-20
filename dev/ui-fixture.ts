@@ -108,7 +108,7 @@ function seedBusy() {
       text(minutesAgo(60 * 24 - 2), "ai", "It's 45 minutes at the studio on Main Street."),
       text(minutesAgo(60 * 23), "parent", "Yes please! Is there parking?"),
       text(minutesAgo(60 * 23 - 1), "ai", "Booked: Tuesday 4:00 PM. There's free parking behind the building."),
-      event(minutesAgo(60 * 23 - 1), "calendar_created", "AI added “Trial lesson: Ellie” to Demo Studio for Tue 4:00 PM."),
+      event(minutesAgo(60 * 23 - 1), "calendar_created", "AI added “Trial lesson: Ellie” to the calendar for Tue 4:00 PM."),
       text(minutesAgo(60 * 5), "parent", "Can my younger son come watch? He's 5", undefined, true),
       text(minutesAgo(60 * 5 - 1), "operator", "Of course, he's welcome. See you Tuesday!"),
       event(minutesAgo(60 * 5 - 1), "operator_took_over", "You took over by texting."),

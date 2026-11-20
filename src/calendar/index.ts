@@ -4,7 +4,7 @@ import { code, log } from "../log.ts";
 
 export type CalendarHealth = "ok" | "needs_permission" | "calendar_missing" | "down";
 
-export const LESSON_CALENDAR = "Demo Studio";
+export const LESSON_CALENDAR = { name: "Lessons", source: "iCloud" } as const;
 
 const CALL_TIMEOUT_MS = 20_000;
 const AUTHORIZE_TIMEOUT_MS = 300_000;
@@ -19,6 +19,7 @@ const CalendarEvent = z.object({
   allDay: z.boolean(),
   availability: z.string(),
   recurring: z.boolean(),
+  ours: z.boolean(),
   title: z.string().optional(),
   notes: z.string().optional(),
 });
@@ -29,7 +30,7 @@ export type CalendarFailure = z.infer<typeof Failure>;
 
 const Access = z.object({ ok: z.literal(true), access: z.string() });
 const Authorized = z.object({ ok: z.literal(true), granted: z.boolean(), access: z.string() });
-const Calendars = z.object({ ok: z.literal(true), calendars: z.array(z.object({ name: z.string() })) });
+const Calendars = z.object({ ok: z.literal(true), calendars: z.array(z.object({ name: z.string(), source: z.string() })) });
 const Events = z.object({ ok: z.literal(true), events: z.array(CalendarEvent) });
 const OneEvent = z.object({ ok: z.literal(true), event: CalendarEvent });
 const Deleted = z.object({ ok: z.literal(true), deleted: z.string() });
@@ -57,7 +58,9 @@ export async function probeCalendar(): Promise<CalendarHealth> {
   if (status.access !== "full_access") return (health = "needs_permission");
   const calendars = await ask({ op: "calendars" }, Calendars);
   if (!calendars.ok) return noteFailure(calendars);
-  const lessonCalendars = calendars.calendars.filter((calendar) => calendar.name === LESSON_CALENDAR);
+  const lessonCalendars = calendars.calendars.filter(
+    (calendar) => calendar.name === LESSON_CALENDAR.name && calendar.source === LESSON_CALENDAR.source,
+  );
   return (health = lessonCalendars.length === 1 ? "ok" : "calendar_missing");
 }
 

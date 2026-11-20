@@ -9,6 +9,6 @@
 	<key>CFBundleVersion</key>
 	<string>1</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>
-	<string>Mac Texting reads when Alex is busy and books lessons in the Demo Studio calendar.</string>
+	<string>Mac Texting reads when Alex is busy and books lessons in his iCloud calendar named Lessons.</string>
 </dict>
 </plist>
