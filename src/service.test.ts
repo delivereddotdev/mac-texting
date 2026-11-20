@@ -368,6 +368,18 @@ describe("Messages", () => {
     expect(app.messages.textsTo(PARENT)).toEqual([]);
   });
 
+  test("a send stuck in imsg restarts it, and the next lead's first message still goes out", async () => {
+    const OTHER = "+14695550199";
+    const app = await start({ prepare: ({ messages }) => messages.planSend("still_in_flight") });
+    const first = await app.addLead(PARENT);
+    const second = await app.addLead(OTHER);
+
+    expect(await app.waitForTexts(OTHER, 1)).toEqual([greeting("en")]);
+    expect(messagesOf(await app.thread(first)).map((m) => m.delivery)).toEqual(["in_doubt"]);
+    const thread = await app.waitForThread(second, "second send recorded", (t) => messagesOf(t)[0]?.delivery === "sent");
+    expect(messagesOf(thread)).toHaveLength(1);
+  });
+
   test("a send cut off by a restart is in doubt and never sent again", async () => {
     const app = await start({ prepare: ({ messages }) => messages.planSend("hang_unsent") });
     const contactId = await app.addLead(PARENT);

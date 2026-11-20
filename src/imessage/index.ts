@@ -19,6 +19,7 @@ const READ_TIMEOUT_MS = 20_000;
 const SEND_TIMEOUT_MS = 300_000;
 const RESTART_FIRST_MS = 1_000;
 const RESTART_MAX_MS = 60_000;
+const SEND_WAITS_FOR_IMSG_MS = RESTART_MAX_MS + READ_TIMEOUT_MS;
 
 let child: ImsgChild | null = null;
 let running = false;
@@ -54,7 +55,8 @@ export function messagesHealth(): { read: MessagesReadHealth; send: MessagesSend
 export type SendClaim<Declined> = { ticket: SendTicket } | { declined: Declined };
 
 export function send<Declined>(claim: () => SendClaim<Declined>): Promise<SendOutcome | { declined: Declined }> {
-  const result = sendLane.then(() => {
+  const result = sendLane.then(async () => {
+    await waitUntilWatching();
     const claimed = claim();
     return "ticket" in claimed ? sendNow(claimed.ticket) : claimed;
   });
@@ -178,10 +180,27 @@ function advanceCursor(rowid: number): void {
   if (current === null || rowid > current) writeSetting("imsg_cursor", String(rowid));
 }
 
+function watchingMessages(): boolean {
+  return child !== null && readHealth === "ok" && watching;
+}
+
+async function waitUntilWatching(): Promise<void> {
+  const started = performance.now();
+  while (
+    running &&
+    !watchingMessages() &&
+    readHealth !== "needs_full_disk_access" &&
+    performance.now() - started < SEND_WAITS_FOR_IMSG_MS
+  ) {
+    await Bun.sleep(100);
+  }
+}
+
 async function sendNow(ticket: SendTicket): Promise<SendOutcome> {
   const imsg = child;
   let outcome: SendOutcome;
-  if (imsg === null || readHealth !== "ok" || !watching) {
+  let restartImsg = false;
+  if (imsg === null || !watchingMessages()) {
     outcome = { kind: "not_sent", failure: "cannot_read_messages" };
   } else {
     const reply = await imsg.request(
@@ -191,8 +210,8 @@ async function sendNow(ticket: SendTicket): Promise<SendOutcome> {
     );
     const verdict = judgeSend(reply);
     outcome = verdict.outcome;
+    restartImsg = verdict.restartImsg;
     if (verdict.permission !== null) writeSetting("messages_send", verdict.permission);
-    if (verdict.restartImsg && child === imsg) void imsg.stop();
   }
   recordSendOutcome(ticket, outcome);
   log("send_finished", {
@@ -201,5 +220,6 @@ async function sendNow(ticket: SendTicket): Promise<SendOutcome> {
     outcome: code(outcome.kind),
     failure: outcome.kind === "sent" ? null : code(outcome.failure),
   });
+  if (restartImsg && imsg !== null && child === imsg) await imsg.stop();
   return outcome;
 }
