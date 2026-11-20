@@ -57,38 +57,38 @@ export function startWeb(): { url: URL; stop(): Promise<void> } {
     routes: {
       "/api/state": { GET: () => Response.json(state()) },
       "/api/reply-mode": {
-        PUT: async (request) => {
+        PUT: fromTheApp(async (request) => {
           const body = await parseBody(request, AppReplyModeBody);
           if (body === null) return badRequest();
           setReplyMode(body.mode);
           return Response.json(state());
-        },
+        }),
       },
       "/api/conversations": { GET: () => Response.json({ conversations: listActiveConversations() }) },
       "/api/contacts": { GET: () => Response.json({ contacts: listContacts() }) },
       "/api/contacts/:id": { GET: (request) => threadResponse(withId(request, getThread)) },
-      "/api/contacts/:id/take-over": { POST: (request) => threadResponse(withId(request, takeOver)) },
-      "/api/contacts/:id/hand-back": { POST: (request) => threadResponse(withId(request, handBack)) },
+      "/api/contacts/:id/take-over": { POST: fromTheApp((request) => threadResponse(withId(request, takeOver))) },
+      "/api/contacts/:id/hand-back": { POST: fromTheApp((request) => threadResponse(withId(request, handBack))) },
       "/api/contacts/:id/reply-mode": {
-        PUT: async (request) => {
+        PUT: fromTheApp(async (request) => {
           const body = await parseBody(request, ContactReplyModeBody);
           if (body === null) return badRequest();
           return threadResponse(withId(request, (id) => setContactReplyMode(id, body.mode)));
-        },
+        }),
       },
       "/api/contacts/:id/closed": {
-        PUT: async (request) => {
+        PUT: fromTheApp(async (request) => {
           const body = await parseBody(request, ClosedBody);
           if (body === null) return badRequest();
           return threadResponse(withId(request, (id) => setClosed(id, body.closed)));
-        },
+        }),
       },
       "/api/leads": {
-        POST: async (request) => {
+        POST: fromTheApp(async (request) => {
           const body = await parseBody(request, LeadBody);
           const taken = body === null ? null : takeLead(body);
           return taken === null ? badRequest() : Response.json(taken);
-        },
+        }),
       },
       "/api/*": () => notFound(),
       "/*": app,
@@ -136,6 +136,14 @@ function threadResponse(thread: Thread | null): Response {
   return thread === null ? notFound() : Response.json(thread);
 }
 
+function fromTheApp<R extends Request>(handle: (request: R) => Response | Promise<Response>) {
+  return (request: R): Response | Promise<Response> => {
+    const site = request.headers.get("sec-fetch-site");
+    const json = request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() === "application/json";
+    return json && (site === null || site === "same-origin") ? handle(request) : forbidden();
+  };
+}
+
 async function parseBody<T>(request: Request, schema: z.ZodType<T>): Promise<T | null> {
   try {
     const parsed = schema.safeParse(await request.json());
@@ -147,6 +155,10 @@ async function parseBody<T>(request: Request, schema: z.ZodType<T>): Promise<T |
 
 function notFound(): Response {
   return Response.json({ error: "not_found" }, { status: 404 });
+}
+
+function forbidden(): Response {
+  return Response.json({ error: "forbidden" }, { status: 403 });
 }
 
 function badRequest(): Response {

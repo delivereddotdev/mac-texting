@@ -42,7 +42,7 @@ export async function startTestService(world: { openaiKey?: boolean; prepare?(fa
   const call = async (method: string, path: string, body?: unknown): Promise<Reply> => {
     const response = await fetch(new URL(path, service.url), {
       method,
-      headers: body === undefined ? {} : { "content-type": "application/json" },
+      headers: method === "GET" ? {} : { "content-type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     const text = await response.text();
@@ -53,6 +53,7 @@ export async function startTestService(world: { openaiKey?: boolean; prepare?(fa
     messages,
     calendar,
     openai,
+    fetch: (path: string, init: RequestInit) => fetch(new URL(path, service.url), init),
     get: (path: string) => call("GET", path),
     post: (path: string, body?: unknown) => call("POST", path, body),
     put: (path: string, body: unknown) => call("PUT", path, body),

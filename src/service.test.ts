@@ -537,6 +537,25 @@ describe("the phone app's API", () => {
     expect((await app.put(`/api/contacts/${first}/closed`, { closed: "yes" })).status).toBe(400);
     expect((await app.get("/api/nothing-here")).status).toBe(404);
 
+    const formPost = await app.fetch("/api/leads", {
+      method: "POST",
+      headers: { "content-type": "text/plain" },
+      body: JSON.stringify({ phone: STRANGER }),
+    });
+    const crossSite = await app.fetch("/api/leads", {
+      method: "POST",
+      headers: { "content-type": "application/json", "sec-fetch-site": "cross-site" },
+      body: JSON.stringify({ phone: STRANGER }),
+    });
+    const bareButton = await app.fetch(`/api/contacts/${second}/take-over`, { method: "POST" });
+    expect([formPost.status, crossSite.status, bareButton.status]).toEqual([403, 403, 403]);
+    expect((await app.get("/api/contacts")).body.contacts.map((c: any) => [c.id, c.heldByOperator])).toEqual([
+      [first, true],
+      [second, false],
+    ]);
+    await settle(500);
+    expect(app.messages.textsTo(STRANGER)).toEqual([]);
+
     const page = await app.get("/contacts/3");
     expect(page.status).toBe(200);
     expect(page.body).toContain('<div id="root">');
