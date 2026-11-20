@@ -88,10 +88,15 @@ export async function startTestService(world: { openaiKey?: boolean; prepare?(fa
       rmSync(dir, { recursive: true, force: true });
     },
   };
-  await until("Messages to be readable or reported", async () => {
-    const state = (await call("GET", "/api/state")).body;
-    return state.health.messagesRead !== "down";
-  });
+  try {
+    await until("Messages to be readable or reported", async () => {
+      const state = (await call("GET", "/api/state")).body;
+      return state.health.messagesRead !== "down";
+    });
+  } catch (error) {
+    await kit.stop();
+    throw error;
+  }
   return kit;
 }
 

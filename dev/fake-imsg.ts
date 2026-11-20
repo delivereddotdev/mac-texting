@@ -300,4 +300,6 @@ if (import.meta.main) {
     process.exit(2);
   }
   serveRpc(new FakeMessages(file));
+  const parent = process.ppid;
+  setInterval(() => process.ppid !== parent && process.exit(0), 250);
 }

@@ -1,0 +1,184 @@
+#!/usr/bin/env bun
+import type { Subprocess } from "bun";
+import { mkdtempSync, openSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { FakeCalendar } from "./fake-calendar.ts";
+import { FakeMessages } from "./fake-imsg.ts";
+import { startOpenAIStandIn, type OpenAIStandIn } from "./openai.ts";
+import { until } from "./until.ts";
+
+const REPO = resolve(import.meta.dir, "..");
+const PARENT = "+14695550134";
+const realOpenAI = process.argv.includes("--real-openai");
+
+const dir = mkdtempSync(join(tmpdir(), "demo-walkthrough-"));
+const messages = new FakeMessages(join(dir, "messages.jsonl"));
+const calendar = new FakeCalendar(join(dir, "calendar.json"));
+const standIn: OpenAIStandIn | null = realOpenAI ? null : startOpenAIStandIn();
+const port = 4400 + Math.floor(Math.random() * 500);
+const base = `http://127.0.0.1:${port}`;
+const serviceLog = join(dir, "service.log");
+
+if (realOpenAI && !process.env.OPENAI_API_KEY) {
+  console.error("--real-openai needs OPENAI_API_KEY in the environment of this command.");
+  process.exit(2);
+}
+
+const env: Record<string, string> = {
+  PATH: process.env.PATH ?? "",
+  HOME: process.env.HOME ?? "",
+  TEXTING_DATA_DIR: join(dir, "data"),
+  TEXTING_CONTENT_DIR: REPO,
+  TEXTING_IMSG_BIN: join(REPO, "dev/fake-imsg.ts"),
+  TEXTING_CALENDAR_BIN: join(REPO, "dev/fake-calendar.ts"),
+  TEXTING_PORT: String(port),
+  TEXTING_SECRETS_FILE: join(dir, "no-secrets"),
+  FAKE_IMSG_DB: messages.file,
+  FAKE_CALENDAR_DB: calendar.file,
+  ...(standIn === null
+    ? { OPENAI_API_KEY: process.env.OPENAI_API_KEY ?? "" }
+    : { OPENAI_API_KEY: "sk-stand-in", OPENAI_BASE_URL: standIn.url }),
+};
+
+let service: Subprocess | null = null;
+
+async function startServe(): Promise<void> {
+  const log = openSync(serviceLog, "a");
+  service = Bun.spawn(["bun", join(REPO, "src/main.ts"), "serve"], { env, stdout: log, stderr: log });
+  await until("the service to answer", () => api("GET", "/api/state").then((r) => r.health.messagesRead === "ok").catch(() => false), 15_000);
+}
+
+async function killServe(): Promise<void> {
+  service?.kill("SIGKILL");
+  await service?.exited;
+}
+
+async function api(method: string, path: string, body?: unknown): Promise<any> {
+  const response = await fetch(`${base}${path}`, {
+    method,
+    headers: { "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (!response.ok) throw new Error(`${method} ${path} answered ${response.status}`);
+  return response.json();
+}
+
+async function thread(contactId: number): Promise<any> {
+  return api("GET", `/api/contacts/${contactId}`);
+}
+
+function aiTexts(t: any): any[] {
+  return t.timeline.filter((item: any) => item.kind === "message" && item.author === "ai");
+}
+
+function step(text: string): void {
+  console.log(`ok  ${text}`);
+}
+
+function expect(condition: boolean, what: string): void {
+  if (!condition) throw new Error(`expected ${what}`);
+}
+
+async function parentTexts(contactId: number, text: string): Promise<void> {
+  const before = (await thread(contactId)).timeline.length;
+  messages.parentTexts(PARENT, text);
+  await until("the parent's text to be stored", async () => (await thread(contactId)).timeline.length > before);
+}
+
+async function main(): Promise<void> {
+  console.log(`working folder ${dir}`);
+  await startServe();
+  step(`serve is up on ${base}`);
+  await api("PUT", "/api/reply-mode", { mode: "auto" });
+  step("app-wide replies set to auto");
+
+  const added = Bun.spawnSync(["bun", join(REPO, "src/main.ts"), "add-lead", PARENT, "en"], { env });
+  expect(added.exitCode === 0, "add-lead to succeed");
+  const contactId = (await api("GET", "/api/contacts")).contacts[0].id as number;
+  const first = await until("the first message", () => messages.textsTo(PARENT)[0]);
+  step(`add-lead sent the fixed first message: "${first}"`);
+
+  await parentTexts(contactId, "Hi! I'm Dana. My son Leo is in 3rd grade. What times do you have next week?");
+  const reply = await until("the AI's reply", () => messages.textsTo(PARENT)[1], realOpenAI ? 90_000 : 15_000);
+  step(`the parent replied and the AI texted back: "${reply}"`);
+  const afterFirstTurn = await thread(contactId);
+  step(`thread authors: ${afterFirstTurn.timeline.filter((i: any) => i.kind === "message").map((i: any) => i.author).join(", ")}`);
+  step(`contact fields: ${JSON.stringify(afterFirstTurn.contact.fields)}`);
+
+  if (realOpenAI) {
+    await Bun.sleep(2_000);
+    const final = await thread(contactId);
+    for (const item of final.timeline) console.log(`    ${item.kind === "message" ? `${item.author}: ${item.text}` : `[${item.event}] ${item.text}`}`);
+    return;
+  }
+  if (standIn === null) return;
+
+  await api("POST", `/api/contacts/${contactId}/take-over`);
+  await parentTexts(contactId, "Actually, can Alex call me?");
+  await Bun.sleep(7_000);
+  expect(messages.textsTo(PARENT).length === 2, "no AI text while Alex holds the thread");
+  step("take over: the parent texted and the AI stayed quiet");
+  await api("POST", `/api/contacts/${contactId}/hand-back`);
+  await until("the AI to answer after hand back", () => messages.textsTo(PARENT).length === 3);
+  step("hand back: the AI answered the parent's waiting text");
+
+  messages.planSend("hang");
+  standIn.planTurn([{ call: "send_message", args: { text: "Tuesday at 4pm works for us." } }]);
+  await parentTexts(contactId, "Is Tuesday at 4 ok?");
+  await until("imsg to have the AI's text in hand", () => messages.textsTo(PARENT).includes("Tuesday at 4pm works for us."), 15_000);
+  await killServe();
+  step("killed the service with SIGKILL while imsg had the AI's text in hand");
+  await startServe();
+  await Bun.sleep(4_000);
+  const afterSendCrash = await thread(contactId);
+  const tuesday = messages.textsTo(PARENT).filter((t) => t === "Tuesday at 4pm works for us.");
+  expect(tuesday.length === 1, "the parent to get that text exactly once");
+  expect(aiTexts(afterSendCrash).length === 3, "no second AI text for the same parent text");
+  step(`after restart the text is "${aiTexts(afterSendCrash).at(-1).delivery}", sent once, and the turn was repaired without texting again`);
+
+  calendar.setDelay(4_000);
+  standIn.planTurn([
+    { call: "read_calendar", args: { from: "2026-11-23T00:00:00-06:00", to: "2026-11-28T00:00:00-06:00" } },
+    { call: "send_message", args: { text: "This text belongs to the turn that was cut off." } },
+  ]);
+  standIn.planTurn([{ call: "send_message", args: { text: "Sorry for the wait! Wednesday at 5pm is open too." } }]);
+  await parentTexts(contactId, "Any other times?");
+  await until("the turn to be reading the calendar", () =>
+    standIn.requests.some((r) => r.input.some((i) => i.content?.[0]?.text.includes("Any other times?"))),
+  15_000);
+  await Bun.sleep(1_000);
+  await killServe();
+  calendar.setDelay(0);
+  step("killed the service with SIGKILL in the middle of a turn, while the calendar was being read");
+  await startServe();
+  await until("the repaired turn to answer", () => messages.textsTo(PARENT).length === 5, 20_000);
+  await Bun.sleep(3_000);
+  const texts = messages.textsTo(PARENT);
+  expect(texts.length === 5, "exactly one answer to that parent text");
+  expect(!texts.includes("This text belongs to the turn that was cut off."), "the cut-off turn's text never to go out");
+  const repairedInput = standIn.requests.at(-2)?.input.map((i) => i.content?.[0]?.text ?? i.output ?? "") ?? [];
+  expect(repairedInput.some((t) => t.includes("Your previous turn was cut off")), "the rerun to be told about the cut");
+  step(`after restart the turn was repaired and answered once: "${texts.at(-1)}"`);
+
+  const conversation = [...standIn.conversations.values()][0] ?? [];
+  const calls = conversation.filter((i) => i.type === "function_call").length;
+  const outputs = conversation.filter((i) => i.type === "function_call_output").length;
+  expect(calls === outputs, "every tool call in OpenAI's conversation to have a result");
+  step(`OpenAI's conversation is usable: ${calls} tool calls, ${outputs} results`);
+  step(`texts the parent received, in order: ${texts.length}`);
+}
+
+try {
+  await main();
+  await killServe();
+  rmSync(dir, { recursive: true, force: true });
+  console.log("walkthrough passed");
+} catch (error) {
+  console.error(`walkthrough FAILED: ${error instanceof Error ? error.message : String(error)}`);
+  console.error(`service log: ${serviceLog}`);
+  process.exitCode = 1;
+} finally {
+  await killServe();
+  await standIn?.stop();
+}

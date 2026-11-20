@@ -34,6 +34,7 @@ export {
   beginAiText,
   deliveryOfSend,
   markInterruptedSendsInDoubt,
+  MAX_TEXTS_PER_TURN,
   recordSendOutcome,
   turnTexted,
   type AiTextPermission,

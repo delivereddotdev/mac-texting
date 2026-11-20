@@ -12,6 +12,7 @@ import {
   beginAiText,
   calendarEventIsFromThread,
   CONTACT_FIELDS,
+  MAX_TEXTS_PER_TURN,
   recordAlert,
   recordCalendarEventChanged,
   recordCalendarEventCreated,
@@ -38,7 +39,7 @@ const OUTCOME_TEXT: Record<Delivery, string> = {
 const REFUSAL_TEXT = {
   operator_holds: "Not sent: Alex has taken over this thread. Do nothing more and answer DONE.",
   not_auto: "Not sent: AI replies are turned off for this thread. Do nothing more and answer DONE.",
-  turn_limit: "Not sent: a turn may send at most 3 texts.",
+  turn_limit: `Not sent: a turn may send at most ${MAX_TEXTS_PER_TURN} texts.`,
 } as const;
 
 function recorded<Args>(turn: Turn, name: string, work: (args: Args, callId: string) => Promise<string>) {

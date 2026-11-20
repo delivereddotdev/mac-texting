@@ -50,8 +50,6 @@ const LeadBody = z.object({
   id: z.string().min(1).max(200).optional(),
 });
 
-type IdRequest = Request & { params: { id: string } };
-
 export function startWeb(): { url: URL; stop(): Promise<void> } {
   const server = Bun.serve({
     hostname: "127.0.0.1",
@@ -68,18 +66,18 @@ export function startWeb(): { url: URL; stop(): Promise<void> } {
       },
       "/api/conversations": { GET: () => Response.json({ conversations: listActiveConversations() }) },
       "/api/contacts": { GET: () => Response.json({ contacts: listContacts() }) },
-      "/api/contacts/:id": { GET: (request: IdRequest) => threadResponse(withId(request, getThread)) },
-      "/api/contacts/:id/take-over": { POST: (request: IdRequest) => threadResponse(withId(request, takeOver)) },
-      "/api/contacts/:id/hand-back": { POST: (request: IdRequest) => threadResponse(withId(request, handBack)) },
+      "/api/contacts/:id": { GET: (request) => threadResponse(withId(request, getThread)) },
+      "/api/contacts/:id/take-over": { POST: (request) => threadResponse(withId(request, takeOver)) },
+      "/api/contacts/:id/hand-back": { POST: (request) => threadResponse(withId(request, handBack)) },
       "/api/contacts/:id/reply-mode": {
-        PUT: async (request: IdRequest) => {
+        PUT: async (request) => {
           const body = await parseBody(request, ContactReplyModeBody);
           if (body === null) return badRequest();
           return threadResponse(withId(request, (id) => setContactReplyMode(id, body.mode)));
         },
       },
       "/api/contacts/:id/closed": {
-        PUT: async (request: IdRequest) => {
+        PUT: async (request) => {
           const body = await parseBody(request, ClosedBody);
           if (body === null) return badRequest();
           return threadResponse(withId(request, (id) => setClosed(id, body.closed)));
@@ -129,7 +127,7 @@ function contentIsPlaceholder(): boolean {
   }
 }
 
-function withId(request: IdRequest, act: (id: number) => Thread | null): Thread | null {
+function withId(request: { params: { id: string } }, act: (id: number) => Thread | null): Thread | null {
   const id = Number(request.params.id);
   return Number.isSafeInteger(id) && id > 0 ? act(id) : null;
 }

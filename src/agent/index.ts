@@ -1,4 +1,4 @@
-import { Agent, MaxTurnsExceededError, OpenAIResponsesModel, run, type RunResult } from "@openai/agents";
+import { Agent, MaxTurnsExceededError, OpenAIResponsesModel, run } from "@openai/agents";
 import { APIError } from "openai";
 import { isoAfterSeconds } from "../clock.ts";
 import { modelSettings } from "../content/index.ts";
@@ -160,7 +160,21 @@ async function takeTurn(contactId: ContactId): Promise<void> {
     });
     const result = await run(agent, input, { conversationId, maxTurns: MAX_MODEL_REQUESTS_PER_TURN });
     markShownToAi(contactId, through);
-    endTurn(turnId, "done", null, traceOf(result));
+    endTurn(turnId, "done", null, {
+      finalOutput: result.finalOutput ?? null,
+      lastResponseId: result.lastResponseId ?? null,
+      responses: result.rawResponses.map((response) => ({
+        id: response.responseId ?? null,
+        inputTokens: response.usage.inputTokens,
+        outputTokens: response.usage.outputTokens,
+      })),
+      usage: {
+        requests: result.state.usage.requests,
+        inputTokens: result.state.usage.inputTokens,
+        outputTokens: result.state.usage.outputTokens,
+      },
+      items: result.newItems.map((item) => ({ type: item.type, ...item.rawItem })),
+    });
     dropDueTurn(contactId, view.dueAt);
     log("turn_done", { contact: contactId, turn: turnId, requests: result.state.usage.requests });
   } catch (error) {
@@ -187,25 +201,4 @@ function failureCode(error: unknown): string {
   if (error instanceof APIError) return `openai_${error.status ?? "connection"}`;
   if (error instanceof MaxTurnsExceededError) return "max_requests";
   return error instanceof Error ? error.name : "unknown";
-}
-
-function traceOf(result: RunResult<unknown, Agent>) {
-  return {
-    finalOutput: result.finalOutput ?? null,
-    lastResponseId: result.lastResponseId ?? null,
-    responses: result.rawResponses.map((response) => ({
-      id: response.responseId ?? null,
-      inputTokens: response.usage.inputTokens,
-      outputTokens: response.usage.outputTokens,
-    })),
-    usage: {
-      requests: result.state.usage.requests,
-      inputTokens: result.state.usage.inputTokens,
-      outputTokens: result.state.usage.outputTokens,
-    },
-    items: result.newItems.map((item) => {
-      const raw = item.rawItem as { name?: unknown; arguments?: unknown; callId?: unknown; output?: unknown };
-      return { type: item.type, name: raw.name ?? null, callId: raw.callId ?? null, arguments: raw.arguments ?? null, output: raw.output ?? null };
-    }),
-  };
 }

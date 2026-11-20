@@ -3,14 +3,14 @@ import { createHash } from "node:crypto";
 import { nowIso } from "../clock.ts";
 import { config } from "../config.ts";
 import { facts, modelSettings, script, type ModelSettings } from "../content/index.ts";
-import { CONTACT_FIELDS, type MessageForAi } from "../conversations/index.ts";
+import { CONTACT_FIELDS, MAX_TEXTS_PER_TURN, type MessageForAi } from "../conversations/index.ts";
 import { howLongAgo, localIsoWithOffset, readableLocalTime } from "./time.ts";
 
 const MECHANICS = `# How this works
 
 You act only through tools. Text you write outside a tool is never sent to anyone.
 
-- send_message texts the parent. A turn may send at most 3 texts.
+- send_message texts the parent. A turn may send at most ${MAX_TEXTS_PER_TURN} texts.
 - read_calendar shows Alex's calendar. Events in the "Demo Studio" calendar show their title and notes. Every other event is only a busy time.
 - create_calendar_event adds an event to the "Demo Studio" calendar. update_calendar_event and delete_calendar_event work only on events you created in this parent's thread.
 - update_contact saves what you learn about the family. Pass null for anything you did not learn.
