@@ -298,6 +298,38 @@ describe("AI turns", () => {
     expect(app.messages.textsTo(PARENT)).toHaveLength(1);
   });
 
+  test("a parent texting during a turn that succeeds on its last try gets three fresh tries", async () => {
+    const app = await start();
+    await app.put("/api/reply-mode", { mode: "auto" });
+    const contactId = await app.addLead(PARENT);
+    await app.waitForTexts(PARENT, 1);
+    app.openai.planTurn([{ fail: 400 }]);
+    app.openai.planTurn([{ fail: 400 }]);
+    app.openai.planTurn([{ wait: 1_500 }, { call: "send_message", args: { text: "Hi! Sorry for the wait." } }]);
+    app.openai.planTurn([{ fail: 400 }]);
+
+    app.messages.parentTexts(PARENT, "Hello?");
+    await app.waitForThread(contactId, "parent text stored", (t) => messagesOf(t).length === 2);
+    app.advanceClock(6);
+    await until("first try", () => app.openai.requests.length === 1);
+    await settle();
+    app.advanceClock(31);
+    await until("second try", () => app.openai.requests.length === 2);
+    await settle();
+    app.advanceClock(121);
+    await until("third try", () => app.openai.requests.length === 3);
+    app.messages.parentTexts(PARENT, "Are you there?");
+    await app.waitForTexts(PARENT, 2);
+    await settle();
+    app.advanceClock(6);
+    await until("the new text's first try", () => app.openai.requests.length === 5);
+    await settle();
+
+    expect(eventsOf(await app.thread(contactId))).not.toContain("turn_failed");
+    app.advanceClock(31);
+    expect(await app.waitForTexts(PARENT, 3)).toHaveLength(3);
+  });
+
   test("the AI books lessons in the Demo Studio calendar and cannot touch events it did not create", async () => {
     const app = await start({
       prepare({ calendar }) {

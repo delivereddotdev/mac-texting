@@ -88,10 +88,10 @@ export function handedBackSince(contactId: ContactId, since: string | null): boo
 }
 
 export function dropDueTurn(contactId: ContactId, claimedDueAt: string | null): void {
-  db().run("UPDATE contacts SET turn_due_at = NULL, turn_tries = 0 WHERE id = ? AND turn_due_at IS ?", [
-    contactId,
-    claimedDueAt,
-  ]);
+  db().run(
+    "UPDATE contacts SET turn_tries = 0, turn_due_at = CASE WHEN turn_due_at IS ?1 THEN NULL ELSE turn_due_at END WHERE id = ?2",
+    [claimedDueAt, contactId],
+  );
 }
 
 export function retryTurnAt(contactId: ContactId, retryAt: string): void {
