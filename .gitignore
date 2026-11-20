@@ -2,5 +2,5 @@ decisions.tsv
 .audit/
 node_modules/
 data/
+dist/
 .env*
-.vite-hooks/_

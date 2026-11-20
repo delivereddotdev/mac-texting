@@ -2,33 +2,22 @@
   "name": "mac-texting",
   "private": true,
   "type": "module",
+  "packageManager": "bun@1.4.5",
   "scripts": {
-    "prepare": "vp config",
-    "start": "node src/main.ts",
-    "evals": "node evals/run.ts",
-    "export-case": "node evals/export.ts",
-    "contract-schema": "node src/site/contract.ts --write-schema",
-    "dev-site": "node dev/site.ts",
-    "e2e": "node dev/e2e.ts"
+    "start": "bun src/main.ts serve",
+    "test": "bun test",
+    "build": "bun deploy/build.ts",
+    "deploy": "bun deploy/deploy.ts"
   },
   "dependencies": {
-    "openai": "^7.60.0",
-    "yaml": "^2.9.1",
+    "@openai/agents": "0.22.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/node": "^24.19.2",
-    "vite-plus": "catalog:"
-  },
-  "devEngines": {
-    "runtime": {
-      "name": "node",
-      "version": "26.13.1",
-      "onFail": "download"
-    }
-  },
-  "engines": {
-    "node": ">=24"
-  },
-  "packageManager": "pnpm@12.21.0"
+    "@types/bun": "^1.4.5",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0"
+  }
 }
