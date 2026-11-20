@@ -7,7 +7,8 @@
     "start": "bun src/main.ts serve",
     "test": "bun test",
     "build": "bun deploy/build.ts",
-    "deploy": "bun deploy/deploy.ts"
+    "deploy": "bun deploy/deploy.ts",
+    "setup-mini": "bun deploy/setup.ts"
   },
   "dependencies": {
     "@openai/agents": "0.22.0",
