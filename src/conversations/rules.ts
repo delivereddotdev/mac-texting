@@ -1,0 +1,133 @@
+import { isoAfterSeconds, nowIso } from "../clock.ts";
+import { db, inTransaction } from "../store/index.ts";
+import { aiMayAct, contactRow, effectiveReplyMode, findContactByPhone, getThread, replyMode } from "./contacts.ts";
+import { addEvent } from "./events.ts";
+import { claimEcho, insertSend } from "./sends.ts";
+import type { ContactId, IncomingRow, Phone, ReplyMode, SendTicket, Thread } from "./types.ts";
+
+const QUIET_SECONDS = 5;
+
+const MODE_NAMES: Record<ReplyMode, string> = { auto: "Auto", first_only: "First only", off: "Off" };
+
+export function recordLead(lead: {
+  phone: Phone;
+  language: string;
+  leadId: string | null;
+  greeting: string;
+}): { contactId: ContactId; created: boolean; firstMessage: SendTicket | null } {
+  return inTransaction(() => {
+    const existing = findContactByPhone(lead.phone);
+    if (existing !== null) {
+      addEvent(existing, "lead_repeated", "Signed up on the website again. Nothing was sent.", {
+        leadId: lead.leadId,
+        language: lead.language,
+      });
+      return { contactId: existing, created: false, firstMessage: null };
+    }
+    const inserted = db().run("INSERT INTO contacts (phone, site_language, created_at) VALUES (?, ?, ?)", [
+      lead.phone,
+      lead.language,
+      nowIso(),
+    ]);
+    const contactId = Number(inserted.lastInsertRowid) as ContactId;
+    addEvent(contactId, "lead_received", `Signed up on the website (language: ${lead.language}).`, {
+      leadId: lead.leadId,
+    });
+    const contact = contactRow(contactId);
+    if (contact === null) throw new Error("The new contact vanished.");
+    if (effectiveReplyMode(contact) === "off") {
+      addEvent(contactId, "first_message_skipped", "Replies were off, so the first message was not sent.");
+      return { contactId, created: true, firstMessage: null };
+    }
+    return {
+      contactId,
+      created: true,
+      firstMessage: insertSend(contact, "auto", `first:${contactId}`, lead.greeting, null),
+    };
+  });
+}
+
+export function recordParentText(contactId: ContactId, row: IncomingRow): void {
+  inTransaction(() => {
+    const inserted = db().run(
+      "INSERT OR IGNORE INTO messages (contact_id, author, text, at, guid, has_attachments) VALUES (?, 'parent', ?, ?, ?, ?)",
+      [contactId, row.text, row.at, row.guid, row.hasAttachments ? 1 : 0],
+    );
+    const contact = contactRow(contactId);
+    if (inserted.changes === 0 || contact === null || !aiMayAct(contact)) return;
+    db().run("UPDATE contacts SET turn_due_at = ? WHERE id = ?", [isoAfterSeconds(QUIET_SECONDS), contactId]);
+  });
+}
+
+export function recordOwnAccountText(contactId: ContactId, row: IncomingRow): void {
+  inTransaction(() => {
+    const known = db().query<{ id: number }, [string]>("SELECT id FROM messages WHERE guid = ?").get(row.guid);
+    if (known !== null || claimEcho(contactId, row.guid, row.text)) return;
+    db().run(
+      "INSERT INTO messages (contact_id, author, text, at, guid, has_attachments) VALUES (?, 'operator', ?, ?, ?, ?)",
+      [contactId, row.text, row.at, row.guid, row.hasAttachments ? 1 : 0],
+    );
+    const contact = contactRow(contactId);
+    if (contact === null || !aiMayAct(contact)) return;
+    db().run("UPDATE contacts SET held_by_operator = 1, turn_due_at = NULL, turn_tries = 0 WHERE id = ?", [contactId]);
+    addEvent(contactId, "taken_over", "Alex texted, so he holds this thread now.");
+  });
+}
+
+export function takeOver(contactId: number): Thread | null {
+  inTransaction(() => {
+    const contact = contactRow(contactId);
+    if (contact === null || contact.held_by_operator === 1) return;
+    db().run("UPDATE contacts SET held_by_operator = 1, turn_due_at = NULL, turn_tries = 0 WHERE id = ?", [contactId]);
+    addEvent(contact.id, "taken_over", "Alex took over this thread.");
+  });
+  return getThread(contactId);
+}
+
+export function handBack(contactId: number): Thread | null {
+  inTransaction(() => {
+    const contact = contactRow(contactId);
+    if (contact === null) return;
+    if (contact.held_by_operator === 1) {
+      db().run("UPDATE contacts SET held_by_operator = 0 WHERE id = ?", [contactId]);
+      addEvent(contact.id, "handed_back", "Alex handed this thread back to the AI.");
+    }
+    const after = contactRow(contactId);
+    if (after === null || !aiMayAct(after) || !latestTextIsParents(contact.id)) return;
+    db().run("UPDATE contacts SET turn_due_at = ?, turn_tries = 0 WHERE id = ?", [nowIso(), contactId]);
+  });
+  return getThread(contactId);
+}
+
+export function setContactReplyMode(contactId: number, mode: ReplyMode | null): Thread | null {
+  inTransaction(() => {
+    const contact = contactRow(contactId);
+    if (contact === null || contact.reply_mode_override === mode) return;
+    db().run("UPDATE contacts SET reply_mode_override = ? WHERE id = ?", [mode, contactId]);
+    const text =
+      mode === null
+        ? `Replies for this thread now follow the app setting (${MODE_NAMES[replyMode()]}).`
+        : `Replies for this thread set to ${MODE_NAMES[mode]}.`;
+    addEvent(contact.id, "reply_mode_changed", text, { mode });
+  });
+  return getThread(contactId);
+}
+
+export function setClosed(contactId: number, closed: boolean): Thread | null {
+  inTransaction(() => {
+    const contact = contactRow(contactId);
+    if (contact === null || (contact.closed_at !== null) === closed) return;
+    db().run("UPDATE contacts SET closed_at = ? WHERE id = ?", [closed ? nowIso() : null, contactId]);
+    addEvent(contact.id, closed ? "closed" : "reopened", closed ? "Marked closed." : "Reopened.");
+  });
+  return getThread(contactId);
+}
+
+function latestTextIsParents(contactId: ContactId): boolean {
+  const latest = db()
+    .query<{ author: string }, [number]>(
+      "SELECT author FROM messages WHERE contact_id = ? ORDER BY at DESC, id DESC LIMIT 1",
+    )
+    .get(contactId);
+  return latest?.author === "parent";
+}
