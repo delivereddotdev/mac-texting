@@ -24,31 +24,18 @@ import type {
   Work,
 } from "./types.ts";
 
-/**
- * The conversation rules, as pure functions over the ledger.
- *
- * Everything the service knows about a thread is the fold of its facts through `apply`. Nothing
- * here does I/O or reads the clock; index.ts passes `now` in. The same fold runs at boot over the
- * whole ledger and after every new fact, so there is one code path for "what state are we in".
- *
- * To add behavior (say, a reminder the evening before the lesson), add a duty here so `due`
- * returns a decide job for it. That is the only road to a text: due -> brain.decide ->
- * recordDecision -> beginSend -> imessage.send. The types do not allow a shorter one.
- */
-
-/** Seconds of parent silence before the AI answers, so a burst of texts gets one reply. */
 export const QUIET_SECONDS = 20;
-/** How long a send may sit unconfirmed before Alex is asked to look. imsg itself waits 8 s. */
+
 export const UNCONFIRMED_AFTER_SECONDS = 180;
-/** Waits between attempts that imsg proved never started. Past the last one, Alex is told. */
+
 export const SEND_RETRY_SECONDS = [5, 15, 30, 60, 120] as const;
-/** Waits between failed model calls for one turn. Past the last one, Alex is told. */
+
 export const DECIDE_RETRY_SECONDS = [10, 30, 90] as const;
-/** An is_from_me row matches one of our sends by text only if it was written this soon after the attempt began. */
+
 export const ECHO_WINDOW_SECONDS = 60;
-/** Messages older than the lead by more than this are not part of the conversation (clock drift between Vercel and the Mac). */
+
 export const OPENED_GRACE_SECONDS = 60;
-/** A whole message, trimmed and lowercased, that means "stop texting me". */
+
 export const OPT_OUT_WORDS: ReadonlySet<string> = new Set([
   "stop",
   "stopall",
@@ -68,23 +55,23 @@ export type World = {
   readonly pause: Pause | null;
   readonly lastPauseSeq: Seq;
   readonly conversations: ReadonlyMap<LeadHandle, Conversation>;
-  /** Everything Alex should hear about, in seq order. Rebuilt with the rest at boot. */
+
   readonly attention: readonly Attention[];
 };
 
 export type Conversation = {
   readonly handle: LeadHandle;
   readonly leads: readonly Lead[];
-  /** The first lead's submit time. Older messages in that chat are not ours to read. */
+
   readonly openedAt: Instant;
   readonly siteLanguage: LanguageTag;
   readonly caughtUp: boolean;
   readonly floor: Floor;
   readonly transcript: readonly TranscriptEntry[];
-  /** The turn the AI must answer, named by the seq of the fact that created the duty. */
+
   readonly owed: Owed | null;
   readonly sends: ReadonlyMap<SendId, Send>;
-  /** Seq of the newest fact that makes an earlier plan stale: a parent text, Alex's text, a take-over. */
+
   readonly lastInterruptSeq: Seq;
   readonly firstTextAt: Instant | null;
   readonly lesson: LessonPlan | null;
@@ -130,10 +117,6 @@ export function emptyWorld(): World {
   };
 }
 
-/**
- * Should this fact be stored at all? Checked before the insert, so facts that are not part of a
- * conversation never reach the ledger file.
- */
 export function admits(world: World, event: LedgerEvent): boolean {
   switch (event.kind) {
     case "message": {
@@ -152,7 +135,6 @@ export function admits(world: World, event: LedgerEvent): boolean {
   }
 }
 
-/** A lead who already texts Alex personally: their history from before the lead is never stored. */
 function notOlderThanLead(conv: Conversation, at: Instant): boolean {
   return secondsBetween(at, conv.openedAt) <= OPENED_GRACE_SECONDS;
 }
@@ -524,9 +506,6 @@ function countAsSaidAndHandToOperator(world: World, entry: Entry, sendId: SendId
   return attend(next, entry, "urgent", conv.handle, { kind: "send_unconfirmed", text: send.text });
 }
 
-/**
- * Work that should happen now. Pure; index.ts passes the clock.
- */
 export function due(world: World, now: Instant): Work[] {
   const work: Work[] = [];
   for (const conv of world.conversations.values()) {
@@ -545,7 +524,6 @@ export function due(world: World, now: Instant): Work[] {
   return work;
 }
 
-/** A waiting send goes out, a retry once its wait is over, and one stuck sending goes to Alex. */
 function sendWork(world: World, conv: Conversation, now: Instant): Work[] {
   const work: Work[] = [];
   for (const send of conv.sends.values()) {
@@ -570,7 +548,6 @@ function sendWork(world: World, conv: Conversation, now: Instant): Work[] {
   return work;
 }
 
-/** The owed turn, once the quiet window and any model back-off are over. One text at a time per thread. */
 function decideWork(world: World, conv: Conversation, now: Instant): DecideWork | null {
   const { owed } = conv;
   if (hasTextInHand(conv) || world.pause !== null || conv.floor.holder !== "ai" || owed === null) {
@@ -607,12 +584,6 @@ export function mayBegin(
   return { ok: true, handle: send.handle, attempt, text: send.text };
 }
 
-/**
- * Which of our sends is this is_from_me row? First by GUID among sent sends (a repeated echo),
- * then by text among sends that are sending, unconfirmed, or sent with no GUID yet, when the row
- * was written within ECHO_WINDOW_SECONDS of that send's attempt. Text is compared with sameText.
- * A send that is waiting or retrying never matches: it has not left. No match means Alex typed it.
- */
 export function matchSend(
   conv: Conversation,
   message: SeenMessage & { from: "this_account" },
@@ -632,7 +603,6 @@ export function matchSend(
   );
 }
 
-/** When the attempt began, for a send whose echo has not been matched by GUID yet. */
 function attemptBeganIfUnmatched(state: SendState): Instant | null {
   switch (state.kind) {
     case "sending":
@@ -645,7 +615,6 @@ function attemptBeganIfUnmatched(state: SendState): Instant | null {
   }
 }
 
-/** Unicode NFC, trimmed, inner whitespace runs collapsed. imsg's own receipt check is at least this loose. */
 export function sameText(a: string, b: string): boolean {
   const norm = (s: string) => s.normalize("NFC").trim().replace(/\s+/g, " ");
   return norm(a) === norm(b);
@@ -666,7 +635,6 @@ export function isOptOut(text: string): boolean {
   );
 }
 
-/** The brain's input, built from the transcript only. Alex's other chats cannot be in it because they are not in the ledger. */
 export function viewOf(conv: Conversation, now: Instant): ConversationView {
   return {
     siteLanguage: conv.siteLanguage,

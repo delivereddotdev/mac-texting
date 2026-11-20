@@ -10,7 +10,6 @@ type ChildHandlers = {
 
 type Pending = { settle(reply: RpcReply): void; written: boolean };
 
-/** A stdout line that answers one of our requests. A line without a numeric id is a notification. */
 const Response = z.object({
   id: z.number(),
   result: z.unknown().optional(),
@@ -23,15 +22,6 @@ const Response = z.object({
     .optional(),
 });
 
-/**
- * One `imsg rpc` child speaking JSON-RPC 2.0, one JSON object per line on stdin and stdout
- * (imsg docs/rpc.md). Private to imessage.
- *
- * Stdout lines with an id resolve the matching request. Lines without one are notifications
- * and go to onNotification untouched; this file never logs them. Stderr is drained and dropped:
- * imsg keeps it for human diagnostics, and dropping it keeps personal message details out of
- * our logs. Health comes from the structured `status` method instead.
- */
 export class ImsgChild {
   readonly #bin: string;
   readonly #handlers: ChildHandlers;
@@ -40,7 +30,6 @@ export class ImsgChild {
   readonly #pending = new Map<number, Pending>();
   #nextId = 1;
 
-  /** Plain fields, not constructor parameter properties: Node's type stripping runs this file as is. */
   constructor(bin: string, handlers: ChildHandlers) {
     this.#bin = bin;
     this.#handlers = handlers;
@@ -94,7 +83,6 @@ export class ImsgChild {
     });
   }
 
-  /** Closes stdin, so imsg drains accepted work and exits. Kills it if it has not exited after `graceMs`. */
   async stop(graceMs = 10_000): Promise<void> {
     const child = this.#child;
     if (child === null) return;
@@ -124,7 +112,6 @@ export class ImsgChild {
   }
 }
 
-/** No reply came. Whether the request line reached imsg's stdin decides if a send may have run. */
 function lost(written: boolean): RpcReply {
   return { kind: written ? "lost_after_write" : "lost_before_write" };
 }

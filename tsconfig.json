@@ -14,5 +14,5 @@
     "noEmit": true,
     "skipLibCheck": true
   },
-  "include": ["src", "evals", "dev", "vite.config.ts"]
+  "include": ["src", "evals", "dev", "lint", "vite.config.ts"]
 }

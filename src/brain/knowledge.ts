@@ -5,24 +5,6 @@ import { brainConfig } from "../config.ts";
 import { contentHash, readTree, type TreeFile } from "../version.ts";
 import type { KnowledgeVersion, PromptVersion } from "./types.ts";
 
-/**
- * Loads knowledge/ and prompt/ from disk once per process and names each by a content hash.
- *
- * The hash is the version written on every decision. It is derived from the files, so nobody
- * bumps a number by hand, and Alex's Mac and the Mac Mini agree on the version of the same
- * files. The first time a version is loaded with a data dir configured, its full text is saved
- * to <dataDir>/versions/<version>.json (written to a temp name, then renamed; skipped if it
- * exists). With that, a reply from March can be traced to the exact words it was built from.
- *
- * Layout, checked at load (a broken layout throws, which fails the evals before it can ship):
- *   knowledge/README.md         for people; not sent to the model
- *   knowledge/greetings/en.md   required. The first text when the site language has no file.
- *   knowledge/greetings/<lang>.md
- *   knowledge/<anything>.md     facts, sent to the model in full, sorted by path
- *   prompt/system.md            the instructions
- *   prompt/settings.json        { "model": string, "reasoningEffort": "low" | "medium" | "high" }
- */
-
 const ModelSettings = z.object({
   model: z.string().min(1),
   reasoningEffort: z.enum(["low", "medium", "high"]),
@@ -32,9 +14,9 @@ export type ModelSettings = z.infer<typeof ModelSettings>;
 export type Knowledge = {
   version: KnowledgeVersion;
   promptVersion: PromptVersion;
-  /** Fact files, path relative to knowledge/, in path order. Small enough to send whole. */
+
   documents: ReadonlyArray<{ path: string; text: string }>;
-  /** Language tag to first text. Always has "en". */
+
   greetings: ReadonlyMap<string, string>;
   systemPrompt: string;
   settings: ModelSettings;
@@ -89,7 +71,6 @@ function save(dir: string, version: string, files: TreeFile[]): void {
   renameSync(temp, target);
 }
 
-/** The greeting for a site language: exact tag, then its base ("zh-Hant" -> "zh"), then "en". */
 export function greetingFor(k: Knowledge, language: string): { text: string; language: string } {
   for (const tag of [language, language.split("-")[0] ?? language, "en"]) {
     const text = k.greetings.get(tag);

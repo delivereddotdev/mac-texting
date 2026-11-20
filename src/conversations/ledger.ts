@@ -5,11 +5,6 @@ import type { Instant } from "../primitives.ts";
 import { parseEvent, type LedgerEvent } from "./events.ts";
 import type { Seq } from "./types.ts";
 
-/**
- * The ledger file. SQLite through node:sqlite (DatabaseSync), private to the conversations
- * module; nothing else opens it. Synchronous calls on Node's one thread mean a check in rules
- * and the insert that follows it cannot interleave with another fact.
- */
 const SCHEMA = `
   PRAGMA journal_mode = WAL;
   PRAGMA synchronous = FULL;
@@ -47,7 +42,6 @@ export function openLedger(file: string): void {
   db.exec(SCHEMA);
 }
 
-/** INSERT OR IGNORE. Returns the new seq, or null when a fact with this key is already stored. */
 export function append(
   key: string,
   handle: string | null,
@@ -60,7 +54,6 @@ export function append(
   return result.changes === 0 ? null : (Number(result.lastInsertRowid) as Seq);
 }
 
-/** Every fact in seq order, parsed with parseEvent. Used once, at boot. */
 export function* readAll(): Iterable<{ seq: Seq; at: Instant; event: LedgerEvent }> {
   const rows = ledger().prepare("SELECT seq, at, body FROM events ORDER BY seq").iterate();
   for (const row of rows) {
@@ -86,7 +79,6 @@ export function advanceCursor(name: "watch" | "report", value: number): void {
     .run(name, value);
 }
 
-/** For a replaced chat.db, whose row ids start over: the only way the watch cursor moves back. Its checkpoints go too. */
 export function restartWatchCursor(value: number): void {
   ledger()
     .prepare(
@@ -116,7 +108,6 @@ export function watchCursorAsOf(at: Instant): number | null {
   return row === undefined ? null : Number(row.watch);
 }
 
-/** BEGIN IMMEDIATE ... COMMIT around fn, ROLLBACK if it throws. */
 export function inTransaction<T>(fn: () => T): T {
   const database = ledger();
   database.exec("BEGIN IMMEDIATE");

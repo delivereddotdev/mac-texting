@@ -1,8 +1,3 @@
-/**
- * The website side. Every 15 s: fetch new leads and Alex's commands, then report health and
- * changes. The site is the only place Alex's phone talks to, so this is the whole control plane.
- */
-
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { brainStatus } from "../brain/index.ts";
@@ -43,7 +38,6 @@ const BACKOFF_MS = [15_000, 30_000, 60_000] as const;
 const REPORT_PAGE = 20;
 const REQUEST_TIMEOUT_MS = 20_000;
 
-/** Lead and command ids stored since the last inbox call. Lost on a crash, which only means the site sends them once more and the ledger drops them. */
 const toAck = { leads: new Set<string>(), commands: new Set<string>() };
 const startedAt = now();
 
@@ -92,10 +86,6 @@ export async function syncOnce(): Promise<void> {
   if (failure !== null) throw failure;
 }
 
-/**
- * How the service reads an inbox response: the envelope strictly, each lead and command one at a
- * time, so one the service cannot read is acked and raised to Alex instead of blocking the rest.
- */
 const InboxEnvelope = z.object({
   contract: z.literal(CONTRACT_VERSION),
   leads: z.array(z.unknown()),
@@ -183,7 +173,6 @@ function health(status: LedgerStatus): WireHealth {
   };
 }
 
-/** Wire to domain. Brands the ids; phone is already E.164 by the contract. */
 function toLead(wire: WireLead): Lead {
   return {
     id: wire.id as LeadId,
@@ -212,14 +201,12 @@ function idOf(raw: unknown): string {
     .slice(0, 12)}`;
 }
 
-/** Field paths and zod's messages only; zod does not echo the values, so no phone number lands here. */
 function problemOf(error: z.ZodError): string {
   return error.issues
     .map((issue) => `${issue.path.join(".") || "item"}: ${issue.message}`)
     .join("; ");
 }
 
-/** Domain to wire. The only place a LeadHandle becomes a plain "phone" string. */
 function toWireConversation(summary: ConversationSummary): WireConversation {
   const { floor } = summary;
   return {

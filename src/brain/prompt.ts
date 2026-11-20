@@ -1,7 +1,6 @@
 import type { Knowledge } from "./knowledge.ts";
 import type { ConversationView } from "./types.ts";
 
-/** The request the model sees, before any SDK types. Pure, so unit tests can read it without a network. */
 export type ModelRequest = {
   instructions: string;
   input: ReadonlyArray<{ role: "user" | "assistant"; content: string }>;
@@ -23,10 +22,6 @@ function spokenTime(instant: string): string {
   return `${part("weekday")}, ${part("month")} ${part("day")}, ${part("year")}, ${part("hour")}:${part("minute")} ${part("dayPeriod")}`;
 }
 
-/**
- * The knowledge base is a few kilobytes, so it goes in whole. No retrieval step means an eval
- * sees exactly what the live model sees.
- */
 export function buildRequest(view: ConversationView, k: Knowledge): ModelRequest {
   const instructions = [
     k.systemPrompt.trim(),

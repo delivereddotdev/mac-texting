@@ -1,13 +1,3 @@
-/**
- * The worker: does whatever conversations says is due.
- *
- * It is the only file where the brain, imessage and conversations meet. It keeps no state of
- * the conversations; each pass reads `due()` fresh, so a restart just picks up where the ledger
- * says. Jobs run one at a time, which keeps sends in order and matches imsg's one-at-a-time send
- * lane. The one exception is a model call: up to 60 s, so it runs beside the loop, one at a time,
- * and a greeting or a send never waits for it.
- */
-
 import { decide, needsModel, type ConversationView } from "./brain/index.ts";
 import {
   beginSend,
@@ -28,7 +18,6 @@ const PASS_EVERY_MS = 1_000;
 let stopping = false;
 let thinking: Promise<void> | null = null;
 
-/** decide() as a result value: a model failure is a fact to record, not an exception to crash on. */
 async function tryDecide(view: ConversationView): Promise<DecideResult> {
   try {
     return { ok: true, ...(await decide(view)) };
@@ -64,12 +53,6 @@ export function startWorker(): Stoppable {
   };
 }
 
-/**
- * Jobs from one due() call can go stale while an earlier job awaits imsg, and a decision can go
- * stale while its model call runs. That is fine:
- * recordDecision drops a decision the thread has moved past, and beginSend re-checks everything
- * in the same synchronous step that records the attempt.
- */
 export async function workOnce(): Promise<void> {
   for (const job of due()) {
     if (stopping) return;

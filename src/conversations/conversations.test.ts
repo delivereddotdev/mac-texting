@@ -6,12 +6,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import { Decision, Trace } from "../brain/index.ts";
 import type { DecideWork, Lead, LeadHandle, MessageGuid, SendOutcome, Work } from "./index.ts";
 
-/**
- * Behavior tests for the guarantees that live in conversations. They go through the public
- * verbs only, against a real SQLite file in a temp dir (TEXTING_DATA_DIR), with the clock moved by
- * vi.setSystemTime. "Restart" means opening a fresh module instance on the same file.
- */
-
 type Conversations = typeof import("./index.ts");
 
 const PHONE = "+14695550134";

@@ -8,20 +8,14 @@ import type {
   SendOutcome,
 } from "../conversations/index.ts";
 
-/**
- * imsg's JSON, and the privacy gate. Private to imessage; nothing outside sees these shapes.
- * Field meanings are from imsg docs/json.md and docs/rpc.md.
- */
-
 const Routing = z.object({
   id: z.number().int(),
-  /** "edited" or "unsent" for changes to old rows. Absent for new rows. */
+
   type: z.string().optional(),
   is_group: z.boolean(),
   participants: z.array(z.string()),
 });
 
-/** The rest, read only after the row is known to be in a lead's direct chat. */
 const Content = z.object({
   guid: z.string(),
   is_from_me: z.boolean(),
@@ -41,14 +35,9 @@ const Change = z.object({
 
 export type PrivacyGateResult =
   | { kind: "skip" }
-  /** A new row. `message` is null unless it is in a lead's direct chat. */
   | { kind: "row"; rowid: number; message: SeenMessage | null }
   | { kind: "change"; change: ThisAccountChange };
 
-/**
- * imsg's `participants` filter on watch.subscribe matches the sender, so it would drop our own
- * echoes and Alex's typed messages. That is why the filter is here and not in the subscription.
- */
 export function privacyGate(
   message: unknown,
   leadHandleFor: (participant: string) => LeadHandle | null,
@@ -109,10 +98,9 @@ const SendResult = z.object({
 const Delivery = z.object({ retry_safe: z.boolean(), disposition: z.string() });
 
 const INVALID_PARAMS = -32602;
-/** imsg's -32000: the server refused admission (too busy, or shutting down), so nothing ran. */
+
 const SERVER_BUSY = -32000;
 
-/** The row id of the outgoing row imsg saw, when a send reply names one. */
 export function sentRowid(reply: RpcReply): number | null {
   if (reply.kind !== "result") return null;
   const result = SendResult.safeParse(reply.result);
@@ -150,7 +138,6 @@ export function toSendOutcome(reply: RpcReply): SendOutcome {
   }
 }
 
-/** A send reply that leaves imsg's send lane blocked until the child restarts (docs/rpc.md). */
 export function blocksSendLane(reply: RpcReply): boolean {
   if (reply.kind !== "error") return false;
   const delivery = Delivery.safeParse(reply.data);

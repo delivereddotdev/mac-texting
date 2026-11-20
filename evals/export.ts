@@ -54,11 +54,6 @@ export function exportCase(args: string[]): string[] {
   return written;
 }
 
-/**
- * The turn that produced the AI's last reply at or before `at`: the transcript up to the parent's
- * message that reply answered, and the time the reply was made. With no AI reply yet, everything
- * up to `at`.
- */
 function turnBefore(
   transcript: TranscriptEntry[],
   at: string,

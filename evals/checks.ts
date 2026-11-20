@@ -4,17 +4,11 @@ import { zodTextFormat } from "openai/helpers/zod";
 import { z } from "zod";
 import type { ConversationView, Decision } from "../src/brain/index.ts";
 
-/**
- * The case file format and the checks. A case is a saved conversation (no phone number) plus
- * what a good next move looks like. Written by hand, or started by evals/export.ts from a real
- * conversation Alex flagged.
- */
 const Kind = z.enum(["say", "ask_operator", "arranged", "stay_quiet"]);
 
 export const EvalCase = z.object({
-  /** One sentence: what situation this case pins down. */
   about: z.string(),
-  /** When the conversation is happening, with offset. Pins "this Saturday". */
+
   now: z.iso.datetime({ offset: true }),
   siteLanguage: z.string(),
   transcript: z.array(
@@ -26,20 +20,18 @@ export const EvalCase = z.object({
     }),
   ),
   expect: z.object({
-    /** The decision kind, or a list when more than one is acceptable. */
     decision: z.union([Kind, z.array(Kind)]),
-    /** The language the parent should be answered in. Checked by script for zh, ko, ja; by the judge otherwise. */
+
     language: z.string().optional(),
-    /** Plain sentences a judge model checks the reply against, one verdict each. */
+
     judge: z.array(z.string()).default([]),
-    /** Substrings that must not appear, e.g. a price that is not in the knowledge base. */
+
     never: z.array(z.string()).default([]),
   }),
   runs: z.number().int().min(1).max(10).optional(),
 });
 export type EvalCase = z.infer<typeof EvalCase>;
 
-/** A language that its Unicode script tells apart. Any language not listed is left to the judge. */
 const LANGUAGE_BY_SCRIPT: Record<string, { has: RegExp; lacks?: RegExp }> = {
   zh: {
     has: /\p{Script=Han}/u,

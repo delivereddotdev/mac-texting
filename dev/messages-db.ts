@@ -49,7 +49,6 @@ export type Snapshot = {
   databaseReady: boolean;
 };
 
-/** Like a chat.db ROWID: a row's id is this plus its position among the rows. */
 const FIRST_ROWID = 1000;
 
 export class FakeMessages {
@@ -123,7 +122,6 @@ export class FakeMessages {
     this.#append({ used: line });
   }
 
-  /** Replaces chat.db with a backup that holds only the first `rows` rows, as a restore would. Row ids start over from there. */
   restoreBackup(rows: number): void {
     this.#append({ restoredWithRows: rows });
   }

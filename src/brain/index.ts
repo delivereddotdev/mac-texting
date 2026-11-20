@@ -1,11 +1,3 @@
-/**
- * The brain: what to say next in one conversation.
- *
- * decide(view) is the whole interface. It knows nothing of Messages, the ledger or the site, so
- * the same call runs live in the worker and offline in evals against saved conversations.
- * It does call OpenAI, because the model is the thing a knowledge or prompt change is tested on.
- */
-
 import { now } from "../clock.ts";
 import type { Instant } from "../primitives.ts";
 import { codeVersion } from "../version.ts";
@@ -52,16 +44,11 @@ export async function decide(
   }
 }
 
-/**
- * The first text is the 5-minute promise, so it is the template for the site language: Alex's
- * exact words, with no model call to wait on.
- */
 function greeting(k: Knowledge, view: ConversationView): Decision {
   const { text, language } = greetingFor(k, view.siteLanguage);
   return Decision.parse({ kind: "say", text, language });
 }
 
-/** False for the greeting, which is a template. The worker never makes it wait behind a model call. */
 export function needsModel(view: ConversationView): boolean {
   return view.messages.length > 0;
 }
@@ -74,7 +61,6 @@ export type BrainStatus = {
   lastError: string | null;
 };
 
-/** Loads the knowledge and prompt files, so a broken knowledge folder stops the service at boot. */
 export function checkKnowledge(): void {
   knowledge();
 }

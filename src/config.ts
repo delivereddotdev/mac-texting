@@ -1,31 +1,22 @@
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 
-/**
- * Settings from the environment. On the Mac, the launchd plist sets them. For evals, only the eval
- * settings exist. Each section is parsed once, the first time it is asked for, and a missing or
- * malformed value throws a message naming the variable. Evals ask only for brainConfig, so they
- * run without the site secret or imsg.
- */
-
 export type SiteConfig = {
-  /** The website's base URL, e.g. https://example.com. Env TEXTING_SITE_URL. */
   url: URL;
-  /** Shared secret, sent as a bearer token on both endpoints. Env TEXTING_SITE_SECRET. */
+
   secret: string;
 };
 
 export type MessagesConfig = {
   imsgBin: string;
-  /** Alex's business number in E.164. Our texts must leave from it. Env TEXTING_BUSINESS_NUMBER. */
+
   businessNumber: string;
 };
 
 export type BrainConfig = {
-  /** Env OPENAI_API_KEY. */
   openaiApiKey: string;
   openaiBaseUrl: string | undefined;
-  /** The folder that holds knowledge/ and prompt/. Env TEXTING_ROOT, default the repo root. */
+
   root: string;
   versionsDir: string | null;
 };
@@ -78,7 +69,6 @@ export const storeConfig = once((): StoreConfig => ({
   dataDir: read("TEXTING_DATA_DIR", nonEmpty),
 }));
 
-/** main.ts calls this at boot so a bad setting stops the service at start, not at the first lead. */
 export function checkAllConfig(): void {
   siteConfig();
   messagesConfig();

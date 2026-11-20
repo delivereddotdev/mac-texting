@@ -6,12 +6,6 @@ import { Decision, LessonPlan } from "./types.ts";
 import type { ModelSettings } from "./knowledge.ts";
 import type { ModelRequest } from "./prompt.ts";
 
-/**
- * The OpenAI boundary. Private to brain. Uses the Responses API with a strict JSON schema
- * (structured outputs), then parses the reply into a Decision. Strict mode needs every key
- * present, so the wire shape is flat with nulls; toDecision maps it to the union.
- */
-
 const ModelReply = z.object({
   action: z
     .enum(["say", "ask_operator", "arranged", "stay_quiet"])
@@ -62,7 +56,6 @@ export async function callModel(request: ModelRequest, settings: ModelSettings):
   return toDecision(response.output_parsed);
 }
 
-/** say with no message, arranged with no lesson, and the like are errors, not guesses. */
 function toDecision(reply: ModelReply): Decision {
   const { language } = reply;
   switch (reply.action) {

@@ -1,7 +1,3 @@
-/**
- * iMessage, through one supervised `imsg rpc` child.
- */
-
 import { now } from "../clock.ts";
 import { messagesConfig } from "../config.ts";
 import {
@@ -30,13 +26,13 @@ import {
 
 export type MessagesStatus = {
   child: "running" | "starting" | "down";
-  /** imsg `status` database.ready: false means no Full Disk Access or no chat.db. */
+
   database: "ready" | "unavailable";
   watching: boolean;
-  /** imsg blocked its send lane after a still_in_flight send; cleared by restarting the child. */
+
   sendLane: "open" | "blocked";
   lastStatusAt: Instant | null;
-  /** imsg's own redacted error text from `status`, when something is wrong. */
+
   detail: string | null;
 };
 
@@ -59,9 +55,6 @@ let status: MessagesStatus = {
   detail: null,
 };
 
-/**
- * Starts the child and keeps it alive.
- */
 export function startMessages(): Stoppable {
   stopping = false;
   launch();
@@ -159,7 +152,6 @@ function admit(message: unknown): void {
   else if (gated.kind === "change") observeChange(gated.change);
 }
 
-/** Without the watch we could not see Alex take over, or the echo, so we never send blind. */
 function cannotSeeThreads(): boolean {
   return !status.watching || status.database !== "ready";
 }

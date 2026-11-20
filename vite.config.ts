@@ -8,12 +8,17 @@ const publicSurface = (folder: string) => ({
 export default defineConfig({
   staged: {
     "*": "vp check --fix",
+    "{*.{yaml,plist,example},.gitignore}": () => "vp lint",
   },
   fmt: {},
   lint: {
-    jsPlugins: [{ name: "vite-plus", specifier: "vite-plus/oxlint-plugin" }],
+    jsPlugins: [
+      { name: "vite-plus", specifier: "vite-plus/oxlint-plugin" },
+      "./lint/no-comments.ts",
+    ],
     rules: {
       "vite-plus/prefer-vite-plus-imports": "error",
+      "app/no-comments": "error",
       "no-restricted-imports": [
         "error",
         { patterns: ["conversations", "brain", "imessage", "site"].map(publicSurface) },
