@@ -24,7 +24,7 @@ import { takeLead, websiteHandoff } from "../leads/index.ts";
 import { code, log } from "../log.ts";
 import app from "./app/index.html";
 
-export type { Author, ContactSummary, Delivery, ReplyMode, Thread, TimelineItem } from "../conversations/index.ts";
+export type { Author, ContactSummary, Delivery, ReplyMode, Route, Thread, TimelineItem } from "../conversations/index.ts";
 
 export type State = {
   replyMode: ReplyMode;

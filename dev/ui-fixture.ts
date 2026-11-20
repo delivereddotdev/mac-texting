@@ -5,6 +5,7 @@ import type {
   Delivery,
   Health,
   ReplyMode,
+  Route,
   State,
   Thread,
   TimelineItem,
@@ -70,7 +71,7 @@ function formatPhone(phone: string): string {
   return `(${digits.slice(0, 3)}) ${digits.slice(3, 6)}-${digits.slice(6)}`;
 }
 
-function text(at: string, author: Author, body: string, delivery?: Delivery, hasAttachments = false): TimelineItem {
+function text(at: string, author: Author, body: string, delivery?: Delivery, hasAttachments = false, route: Route = "imessage"): TimelineItem {
   const ours = author !== "parent";
   return {
     kind: "message",
@@ -79,6 +80,7 @@ function text(at: string, author: Author, body: string, delivery?: Delivery, has
     author,
     text: body,
     delivery: ours ? (delivery ?? "sent") : null,
+    route: ours && author !== "operator" ? route : null,
     hasAttachments,
   };
 }
@@ -125,7 +127,7 @@ function seedBusy() {
     heldByOperator: true,
     timeline: [
       event(minutesAgo(60 * 3), "lead_received", "Signed up on the website (Korean)."),
-      text(minutesAgo(60 * 3 - 1), "auto", "안녕하세요! Demo Studio입니다. 무료 체험 레슨 신청 감사합니다."),
+      text(minutesAgo(60 * 3 - 1), "auto", "안녕하세요! Demo Studio입니다. 무료 체험 레슨 신청 감사합니다.", undefined, false, "sms"),
       text(minutesAgo(60 * 2), "parent", "네 안녕하세요. 토요일 오전도 가능한가요?"),
       text(minutesAgo(12), "operator", "네 가능합니다! 토요일 10시 어떠세요?"),
       event(minutesAgo(12), "operator_took_over", "You took over by texting."),

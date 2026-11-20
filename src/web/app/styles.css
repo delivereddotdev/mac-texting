@@ -10,6 +10,7 @@
   --separator: #d1d1d6;
   --blue: #007aff;
   --red: #ff3b30;
+  --green: #248a3d;
   --bar: rgba(249, 249, 249, 0.86);
   --parent-bubble: #e9e9eb;
   --parent-ink: #000000;
@@ -36,6 +37,7 @@
     --separator: #38383a;
     --blue: #0a84ff;
     --red: #ff453a;
+    --green: #30d158;
     --bar: rgba(22, 22, 24, 0.86);
     --parent-bubble: #26252a;
     --parent-ink: #ffffff;
@@ -680,6 +682,10 @@ svg {
 .delivery.not_sent,
 .delivery.in_doubt {
   color: var(--red);
+}
+
+.green-route {
+  color: var(--green);
 }
 
 .stamp {

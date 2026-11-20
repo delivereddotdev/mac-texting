@@ -25,6 +25,8 @@ export const AUTHOR_NAMES: Record<Exclude<Author, "parent">, string> = {
   operator: "You",
 };
 
+export const GREEN_ROUTE_WORDS = "Green text";
+
 export const DELIVERY_WORDS: Record<Exclude<Delivery, "sent">, string> = {
   sending: "Sending…",
   not_sent: "Not sent",

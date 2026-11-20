@@ -4,7 +4,7 @@ import { Avatar } from "./lists.tsx";
 import { back, type Tab } from "./router.tsx";
 import { markSeen } from "./seen.ts";
 import { clockTime, dayLabel, sameDay } from "./time.ts";
-import { AUTHOR_NAMES, DELIVERY_WORDS, REPLY_MODES, modeName, readablePhone } from "./words.ts";
+import { AUTHOR_NAMES, DELIVERY_WORDS, GREEN_ROUTE_WORDS, REPLY_MODES, modeName, readablePhone } from "./words.ts";
 
 type Message = Extract<TimelineItem, { kind: "message" }>;
 type Block =
@@ -39,6 +39,19 @@ function Attachment() {
   );
 }
 
+function DeliveryLine({ message }: { message: Message }) {
+  const trouble = message.delivery === null || message.delivery === "sent" ? null : DELIVERY_WORDS[message.delivery];
+  const green = message.route === "sms";
+  if (trouble === null && !green) return null;
+  return (
+    <div className={`delivery ${message.delivery}`}>
+      {green && <span className="green-route">{GREEN_ROUTE_WORDS}</span>}
+      {green && trouble !== null && " · "}
+      {trouble}
+    </div>
+  );
+}
+
 function Group({ messages }: { messages: Message[] }) {
   const author = messages[0]!.author;
   const last = messages.at(-1)!;
@@ -51,9 +64,7 @@ function Group({ messages }: { messages: Message[] }) {
             {message.hasAttachments && <Attachment />}
             {message.text}
           </div>
-          {message.delivery !== null && message.delivery !== "sent" && (
-            <div className={`delivery ${message.delivery}`}>{DELIVERY_WORDS[message.delivery]}</div>
-          )}
+          <DeliveryLine message={message} />
         </div>
       ))}
       <div className="stamp">{clockTime(last.at)}</div>
