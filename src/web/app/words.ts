@@ -37,21 +37,24 @@ const HEALTH_WORDS: { [K in keyof Health]: Partial<Record<string, Problem>> } = 
   messagesRead: {
     needs_full_disk_access: {
       title: "Can't read texts",
-      detail: "The Mac Mini needs Full Disk Access turned on for Mac Texting.",
+      detail: "On the Mac Mini, add ~/mac-texting/bin/mac-texting under System Settings, Privacy & Security, Full Disk Access.",
     },
     down: { title: "Can't read texts", detail: "Reading Messages on the Mac Mini stopped working." },
   },
   messagesSend: {
     needs_permission: {
       title: "Can't send texts",
-      detail: "Click Allow on the Messages prompt on the Mac Mini.",
+      detail: "macOS blocked a text. On the Mac Mini, click Allow on the Messages prompt, or turn on Messages for mac-texting under Privacy & Security, Automation.",
     },
-    untested: { title: "Sending not tried yet", detail: "No text has gone out from the Mac Mini yet." },
+    untested: {
+      title: "Sending not tried yet",
+      detail: "The first text brings up a Messages prompt on the Mac Mini. Someone there has to click Allow.",
+    },
   },
   calendar: {
     needs_permission: {
       title: "No calendar access",
-      detail: "Click Allow on the Calendar prompt on the Mac Mini.",
+      detail: "At the Mac Mini, have an agent run authorize-calendar, then click Allow Full Access on the prompt.",
     },
     calendar_missing: {
       title: "Calendar missing",
