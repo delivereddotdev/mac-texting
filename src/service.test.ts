@@ -169,6 +169,36 @@ describe("AI turns", () => {
     expect(messagesOf(await app.thread(contactId)).map((m) => m.author)).toEqual(["auto", "parent"]);
   });
 
+  test("a parent still texting while another parent's turn runs is answered only after they go quiet", async () => {
+    const OTHER = "+14695550199";
+    const app = await start();
+    await app.put("/api/reply-mode", { mode: "auto" });
+    const first = await app.addLead(PARENT);
+    const second = await app.addLead(OTHER);
+    await app.waitForTexts(OTHER, 1);
+    app.openai.planTurn([{ wait: 1_500 }, { call: "send_message", args: { text: "Hi first parent." } }]);
+
+    app.messages.parentTexts(PARENT, "Hello from the first parent");
+    app.messages.parentTexts(OTHER, "Hello from the second parent");
+    await app.waitForThread(second, "second parent's text stored", (t) => messagesOf(t).length === 2);
+    app.advanceClock(6);
+    await until("the first parent's turn to start", () => app.openai.requests.length > 0);
+    app.messages.parentTexts(OTHER, "and one more thing");
+    await app.waitForThread(second, "second parent's burst stored", (t) => messagesOf(t).length === 3);
+    await app.waitForTexts(PARENT, 2);
+    await settle();
+    expect(app.messages.textsTo(OTHER)).toHaveLength(1);
+    expect(messagesOf(await app.thread(first)).map((m) => m.author)).toEqual(["auto", "parent", "ai"]);
+
+    app.advanceClock(6);
+    await app.waitForTexts(OTHER, 2);
+    const secondTurn = app.openai.requests.find((r) => r.input.some((i) => i.content?.[0]?.text === "and one more thing"))!;
+    expect(secondTurn.input.filter((i) => i.role === "user").map((i) => i.content?.[0]?.text)).toEqual([
+      "Hello from the second parent",
+      "and one more thing",
+    ]);
+  });
+
   test("changing a thread's mode never answers its old texts", async () => {
     const app = await start();
     const contactId = await app.addLead(PARENT);

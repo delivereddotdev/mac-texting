@@ -99,7 +99,7 @@ export function turnInFlight(): Promise<void> {
 
 async function takeTurn(contactId: ContactId): Promise<void> {
   const view = aiView(contactId);
-  if (view === null) return;
+  if (view === null || !view.dueNow) return;
   if (!view.mayAct) {
     dropDueTurn(contactId, view.dueAt);
     return;

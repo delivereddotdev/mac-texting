@@ -10,6 +10,7 @@ export type AiView = {
   conversationId: string | null;
   shownThrough: number;
   dueAt: string | null;
+  dueNow: boolean;
   tries: number;
   fields: Record<string, string>;
   mayAct: boolean;
@@ -41,6 +42,7 @@ export function aiView(contactId: ContactId): AiView | null {
     conversationId: contact.openai_conversation_id,
     shownThrough: contact.shown_to_ai_through,
     dueAt: contact.turn_due_at,
+    dueNow: contact.turn_due_at !== null && contact.turn_due_at <= nowIso(),
     tries: contact.turn_tries,
     fields: fieldsOf(contact),
     mayAct: aiMayAct(contact),
