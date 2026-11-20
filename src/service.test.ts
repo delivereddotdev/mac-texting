@@ -469,12 +469,13 @@ describe("Messages", () => {
     expect((await app.thread(contactId)).contact.heldByOperator).toBe(false);
   });
 
-  test("a text Messages takes and then fails is not sent, the AI is told so, and check says sending is failing", async () => {
+  test("a text Messages fails by blue and then by green is not sent, the AI is told so, and check says sending is failing", async () => {
     const app = await start();
     await app.put("/api/reply-mode", { mode: "auto" });
     const contactId = await app.addLead(PARENT);
     await app.waitForThread(contactId, "first message sent", (t) => messagesOf(t)[0]?.delivery === "sent");
     app.messages.planSend("messages_decides_later");
+    app.messages.planSend("fails");
     app.openai.planTurn([{ call: "send_message", args: { text: "Tuesday at 4pm works." } }]);
 
     app.messages.parentTexts(PARENT, "When can we start?");
@@ -486,11 +487,12 @@ describe("Messages", () => {
 
     app.messages.messagesDecides(PARENT, "failed");
     const thread = await app.waitForThread(contactId, "Messages failed the text", (t) => messagesOf(t).at(-1)?.delivery === "not_sent");
-    expect(messagesOf(thread).map((m) => [m.author, m.delivery])).toEqual([
-      ["auto", "sent"],
-      ["parent", null],
-      ["ai", "not_sent"],
+    expect(messagesOf(thread).map((m) => [m.author, m.delivery, m.route])).toEqual([
+      ["auto", "sent", "imessage"],
+      ["parent", null, null],
+      ["ai", "not_sent", "sms"],
     ]);
+    expect(app.messages.sendsTo(PARENT).map((s) => s.service)).toEqual(["iMessage", "iMessage", "SMS"]);
     expect(failureOf("Tuesday at 4pm works.")).toBe("messages_error_4");
     const conversation = await until("the AI to hear back", () => [...app.openai.conversations.values()][0]?.find((item) => item.type === "function_call_output") ?? null);
     expect(conversation.output).toBe("Not sent: Messages could not send it.");
@@ -596,6 +598,135 @@ describe("Messages", () => {
     const contactId = await app.addLead(PARENT);
     const thread = await app.waitForThread(contactId, "first message not sent", (t) => messagesOf(t)[0]?.delivery === "not_sent");
     expect(thread.contact.phone).toBe(PARENT);
+  });
+});
+
+describe("blue or green", () => {
+  test("a parent with an iPhone gets one blue text", async () => {
+    const app = await start();
+    const contactId = await app.addLead(PARENT);
+    const thread = await app.waitForThread(contactId, "first message sent", (t) => messagesOf(t)[0]?.delivery === "sent");
+    app.advanceClock(61);
+    await settle();
+
+    expect(messagesOf(thread)[0].route).toBe("imessage");
+    expect(app.messages.sendsTo(PARENT)).toEqual([{ service: "iMessage", text: greeting("en") }]);
+  });
+
+  test("a parent without iMessage gets blue, then after a minute exactly one green, and their next text goes green at once", async () => {
+    const app = await start({ prepare: ({ messages }) => messages.hasNoIMessage(PARENT) });
+    await app.put("/api/reply-mode", { mode: "auto" });
+    const contactId = await app.addLead(PARENT);
+    await app.waitForTexts(PARENT, 1);
+    await settle(3_000);
+    expect(messagesOf(await app.thread(contactId))[0].delivery).toBe("sending");
+
+    app.advanceClock(61);
+    const greened = await app.waitForThread(contactId, "first message sent green", (t) => messagesOf(t)[0]?.delivery === "sent");
+    expect(messagesOf(greened).map((m) => [m.author, m.delivery, m.route])).toEqual([["auto", "sent", "sms"]]);
+    expect(app.messages.sendsTo(PARENT).map((s) => s.service)).toEqual(["iMessage", "SMS"]);
+
+    app.openai.planTurn([{ call: "send_message", args: { text: "Tuesday at 4pm works." } }]);
+    app.messages.parentTexts(PARENT, "When can we start?");
+    await app.waitForThread(contactId, "parent text stored", (t) => messagesOf(t).length === 2);
+    app.advanceClock(6);
+    const thread = await app.waitForThread(contactId, "AI text sent", (t) => messagesOf(t)[2]?.delivery === "sent");
+    await settle();
+
+    expect(app.messages.sendsTo(PARENT)).toEqual([
+      { service: "iMessage", text: greeting("en") },
+      { service: "SMS", text: greeting("en") },
+      { service: "SMS", text: "Tuesday at 4pm works." },
+    ]);
+    expect(messagesOf(thread).map((m) => [m.author, m.route])).toEqual([
+      ["auto", "sms"],
+      ["parent", null],
+      ["ai", "sms"],
+    ]);
+    expect(thread.contact.heldByOperator).toBe(false);
+  });
+
+  test("a blue text Messages fails goes green at once", async () => {
+    const app = await start({ prepare: ({ messages }) => messages.planSend("fails") });
+    const contactId = await app.addLead(PARENT);
+    const thread = await app.waitForThread(contactId, "first message sent", (t) => messagesOf(t)[0]?.delivery === "sent");
+
+    expect(messagesOf(thread)[0].route).toBe("sms");
+    expect(app.messages.sendsTo(PARENT).map((s) => s.service)).toEqual(["iMessage", "SMS"]);
+    expect((await app.get("/api/state")).body.health.messagesSend).toBe("ok");
+  });
+
+  test("a parent known to have iMessage whose text is not delivered within the minute gets no green copy", async () => {
+    const app = await start();
+    await app.put("/api/reply-mode", { mode: "auto" });
+    const contactId = await app.addLead(PARENT);
+    await app.waitForThread(contactId, "first message sent", (t) => messagesOf(t)[0]?.delivery === "sent");
+    app.messages.planSend("undelivered");
+    app.openai.planTurn([{ call: "send_message", args: { text: "Tuesday at 4pm works." } }]);
+
+    app.messages.parentTexts(PARENT, "When can we start?");
+    await app.waitForThread(contactId, "parent text stored", (t) => messagesOf(t).length === 2);
+    app.advanceClock(6);
+    await app.waitForTexts(PARENT, 2);
+    await settle(3_000);
+    app.advanceClock(61);
+    const thread = await app.waitForThread(contactId, "AI text sent", (t) => messagesOf(t)[2]?.delivery === "sent");
+    app.advanceClock(61);
+    await settle();
+
+    expect(messagesOf(thread)[2].route).toBe("imessage");
+    expect(app.messages.sendsTo(PARENT).map((s) => s.service)).toEqual(["iMessage", "iMessage"]);
+  });
+
+  test("Alex taking over during the minute stops the green copy, and the text is in doubt", async () => {
+    const app = await start({ prepare: ({ messages }) => messages.hasNoIMessage(PARENT) });
+    const contactId = await app.addLead(PARENT);
+    await app.waitForTexts(PARENT, 1);
+    await app.post(`/api/contacts/${contactId}/take-over`);
+
+    app.advanceClock(61);
+    const thread = await app.waitForThread(contactId, "send in doubt", (t) => messagesOf(t)[0]?.delivery === "in_doubt");
+    await settle();
+
+    expect(failureOf(greeting("en"))).toBe("not_delivered");
+    expect(messagesOf(thread)[0].route).toBe("imessage");
+    expect(app.messages.sendsTo(PARENT).map((s) => s.service)).toEqual(["iMessage"]);
+  });
+
+  test("a restart while waiting for the blue text to be delivered leaves it in doubt and never sends green", async () => {
+    const app = await start({ prepare: ({ messages }) => messages.hasNoIMessage(PARENT) });
+    const contactId = await app.addLead(PARENT);
+    await app.waitForTexts(PARENT, 1);
+
+    await app.restart();
+    await app.waitForThread(contactId, "send in doubt", (t) => messagesOf(t)[0]?.delivery === "in_doubt");
+    app.advanceClock(61);
+    await settle();
+
+    expect(app.messages.sendsTo(PARENT).map((s) => s.service)).toEqual(["iMessage"]);
+  });
+
+  test("a restart while imsg holds the green text leaves it in doubt and never sends a third time", async () => {
+    const app = await start({
+      prepare({ messages }) {
+        messages.hasNoIMessage(PARENT);
+        messages.planSend("deliver");
+        messages.planSend("hang");
+      },
+    });
+    const contactId = await app.addLead(PARENT);
+    await app.waitForTexts(PARENT, 1);
+    await settle(500);
+    app.advanceClock(61);
+    await app.waitForTexts(PARENT, 2);
+
+    await app.restart();
+    const thread = await app.waitForThread(contactId, "send in doubt", (t) => messagesOf(t)[0]?.delivery === "in_doubt");
+    app.advanceClock(61);
+    await settle();
+
+    expect(messagesOf(thread)[0].route).toBe("sms");
+    expect(app.messages.sendsTo(PARENT).map((s) => s.service)).toEqual(["iMessage", "SMS"]);
   });
 });
 

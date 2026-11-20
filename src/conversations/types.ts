@@ -16,8 +16,12 @@ export type SendTicket = Brand<
   "SendTicket"
 >;
 
+export type Route = "imessage" | "sms";
+
+export type MessagesHeard = "delivered" | "sent" | "failed";
+
 export type SendOutcome =
-  | { kind: "sent"; guid: string | null }
+  | { kind: "sent" }
   | { kind: "not_sent"; failure: string }
   | { kind: "in_doubt"; failure: string };
 
@@ -44,6 +48,7 @@ export type TimelineItem =
       author: Author;
       text: string;
       delivery: Delivery | null;
+      route: Route | null;
       hasAttachments: boolean;
     }
   | { kind: "event"; id: number; at: string; event: string; text: string };

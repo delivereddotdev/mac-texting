@@ -5,6 +5,8 @@ import { createInterface } from "node:readline";
 
 export type SendBehavior =
   | "deliver"
+  | "undelivered"
+  | "fails"
   | "messages_decides_later"
   | "held"
   | "blocked"
@@ -14,7 +16,10 @@ export type SendBehavior =
   | "hang_unsent"
   | "crash";
 
+export type Service = "iMessage" | "SMS";
+
 type NewRow = {
+  service: Service;
   participants: string[];
   is_group: boolean;
   sender: string;
@@ -29,7 +34,9 @@ export type FakeRow = NewRow & { id: number; chat_id: number; chat_identifier: s
 
 export type MessagesState = "pending" | "sent" | "delivered" | "failed";
 
-const NOT_DELIVERED = 4;
+const SERVICE_OF_ROUTE: Record<string, Service> = { imessage: "iMessage", sms: "SMS" };
+const NO_IMESSAGE_HERE = 22;
+const SMS_NOT_DELIVERED = 4;
 
 type Line =
   | { row: NewRow }
@@ -37,6 +44,7 @@ type Line =
   | { used: number }
   | { release: true }
   | { ownNumber: string }
+  | { noIMessage: string }
   | { guid: string; state: MessagesState }
   | { database: "ready" | "unavailable" };
 
@@ -45,6 +53,7 @@ type Snapshot = {
   plans: { line: number; behavior: SendBehavior }[];
   releases: number[];
   ownNumbers: string[];
+  noIMessage: string[];
   states: Map<string, MessagesState>;
   databaseReady: boolean;
 };
@@ -62,6 +71,7 @@ export class FakeMessages {
 
   parentTexts(from: string, text: string, attachments = 0): string {
     return this.#addRow({
+      service: "iMessage",
       participants: [from],
       is_group: false,
       sender: from,
@@ -79,8 +89,13 @@ export class FakeMessages {
     this.#append({ ownNumber: phone });
   }
 
+  hasNoIMessage(phone: string): void {
+    this.#append({ noIMessage: phone });
+  }
+
   otherChat(participants: string[], text: string): string {
     return this.#addRow({
+      service: "iMessage",
       participants,
       is_group: participants.length > 1,
       sender: participants[0] ?? "",
@@ -90,11 +105,21 @@ export class FakeMessages {
     });
   }
 
-  writeSentRow(to: string, text: string): FakeRow {
-    const guid = this.#addThisAccountRow(to, text);
+  writeSentRow(to: string, text: string, service: Service): FakeRow {
+    const state = this.#whatMessagesWouldSay(to, service);
+    const guid = this.#addThisAccountRow(to, text, service);
     const row = this.read().rows.find((r) => r.guid === guid);
     if (row === undefined) throw new Error("the sent row vanished");
+    this.decide(guid, state);
     return row;
+  }
+
+  #whatMessagesWouldSay(to: string, service: Service): MessagesState {
+    const before = this.read();
+    if (service === "SMS") return "sent";
+    if (!before.noIMessage.includes(to)) return "delivered";
+    const earlierBlue = before.rows.some((r) => r.is_from_me && r.participants[0] === to && r.service === "iMessage");
+    return earlierBlue ? "failed" : "sent";
   }
 
   messagesDecides(to: string, state: "delivered" | "failed"): void {
@@ -120,9 +145,13 @@ export class FakeMessages {
   }
 
   textsTo(phone: string): string[] {
+    return this.sendsTo(phone).map((r) => r.text);
+  }
+
+  sendsTo(phone: string): { service: Service; text: string }[] {
     return this.read()
       .rows.filter((r) => r.is_from_me && !r.is_group && r.participants[0] === phone)
-      .map((r) => r.text);
+      .map((r) => ({ service: r.service, text: r.text }));
   }
 
   read(): Snapshot {
@@ -136,6 +165,7 @@ export class FakeMessages {
     const used = new Set<number>();
     const releases: number[] = [];
     const ownNumbers: string[] = [];
+    const noIMessage: string[] = [];
     const states = new Map<string, MessagesState>();
     let databaseReady = true;
     lines.forEach((line, index) => {
@@ -155,20 +185,21 @@ export class FakeMessages {
       else if ("used" in line) used.add(line.used);
       else if ("release" in line) releases.push(index);
       else if ("ownNumber" in line) ownNumbers.push(line.ownNumber);
+      else if ("noIMessage" in line) noIMessage.push(line.noIMessage);
       else if ("state" in line) states.set(line.guid, line.state);
       else databaseReady = line.database === "ready";
     });
-    return { rows, plans: plans.filter((p) => !used.has(p.line)), releases, ownNumbers, states, databaseReady };
+    return { rows, plans: plans.filter((p) => !used.has(p.line)), releases, ownNumbers, noIMessage, states, databaseReady };
   }
 
   decide(guid: string, state: MessagesState): void {
     this.#append({ guid, state });
   }
 
-  #addThisAccountRow(to: string, text: string): string {
-    const guid = this.#addRow({ participants: [to], is_group: false, sender: THIS_ACCOUNT, is_from_me: true, text, attachments: [] });
+  #addThisAccountRow(to: string, text: string, service: Service = "iMessage"): string {
+    const guid = this.#addRow({ service, participants: [to], is_group: false, sender: THIS_ACCOUNT, is_from_me: true, text, attachments: [] });
     if (this.read().ownNumbers.includes(to)) {
-      this.#addRow({ participants: [to], is_group: false, sender: to, is_from_me: false, text, attachments: [] });
+      this.#addRow({ service, participants: [to], is_group: false, sender: to, is_from_me: false, text, attachments: [] });
     }
     return guid;
   }
@@ -264,10 +295,10 @@ function serveRpc(db: FakeMessages): void {
       ok: true,
       guid: row.guid,
       send_state: state,
-      service: "iMessage",
+      service: row.service,
       checked_at,
       status_fields: {
-        error: state === "failed" ? NOT_DELIVERED : 0,
+        error: state !== "failed" ? 0 : row.service === "SMS" ? SMS_NOT_DELIVERED : NO_IMESSAGE_HERE,
         is_sent: state === "sent" || state === "delivered",
         is_delivered: state === "delivered",
         is_finished: state !== "pending",
@@ -293,6 +324,8 @@ function serveRpc(db: FakeMessages): void {
   const send = async (params: Record<string, unknown>) => {
     const { to, text } = params;
     if (typeof to !== "string" || typeof text !== "string") throw new RpcError(-32602, "Invalid params", "send needs to and text");
+    const service = SERVICE_OF_ROUTE[String(params.service)];
+    if (service === undefined) throw new RpcError(-32602, "Invalid params", "this stand-in takes only service imessage or sms");
     const snapshot = db.read();
     const plan = snapshot.plans[0];
     if (plan !== undefined) db.markUsed(plan.line);
@@ -300,16 +333,22 @@ function serveRpc(db: FakeMessages): void {
       case "held": {
         const heldSince = plan?.line ?? 0;
         while (!db.read().releases.some((line) => line > heldSince)) await Bun.sleep(50);
-        const row = db.writeSentRow(to, text);
+        const row = db.writeSentRow(to, text, service);
         return { ok: true, transport: "applescript", id: row.id, guid: row.guid };
       }
       case "messages_decides_later": {
-        const row = db.writeSentRow(to, text);
+        const row = db.writeSentRow(to, text, service);
         db.decide(row.guid, "pending");
         return { ok: true, transport: "applescript", id: row.id, guid: row.guid };
       }
+      case "undelivered":
+      case "fails": {
+        const row = db.writeSentRow(to, text, service);
+        db.decide(row.guid, plan?.behavior === "fails" ? "failed" : "sent");
+        return { ok: true, transport: "applescript", id: row.id, guid: row.guid };
+      }
       case "deliver": {
-        const row = db.writeSentRow(to, text);
+        const row = db.writeSentRow(to, text, service);
         return snapshot.databaseReady
           ? { ok: true, transport: "applescript", id: row.id, guid: row.guid }
           : { ok: true };
@@ -318,7 +357,7 @@ function serveRpc(db: FakeMessages): void {
         await Bun.sleep(blockedMs);
         throw dispatchFailed();
       case "may_have_completed":
-        db.writeSentRow(to, text);
+        db.writeSentRow(to, text, service);
         throw new RpcError(-32001, "Delivery not confirmed", {
           retry_safe: false,
           operation: "send",
@@ -333,7 +372,7 @@ function serveRpc(db: FakeMessages): void {
           transport: "applescript",
         });
       case "hang":
-        db.writeSentRow(to, text);
+        db.writeSentRow(to, text, service);
         return new Promise(() => {});
       case "hang_unsent":
         return new Promise(() => {});

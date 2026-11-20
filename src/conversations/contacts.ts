@@ -8,6 +8,7 @@ import {
   type Delivery,
   type Phone,
   type ReplyMode,
+  type Route,
   type Thread,
   type TimelineItem,
 } from "./types.ts";
@@ -65,6 +66,7 @@ type MessageRow = {
   text: string;
   at: string;
   delivery: Delivery | null;
+  route: Route | null;
   has_attachments: number;
 };
 
@@ -120,7 +122,9 @@ export function getThread(id: number): Thread | null {
   if (contact === null) return null;
   const messages: TimelineItem[] = db()
     .query<MessageRow, [number]>(
-      "SELECT id, author, text, at, delivery, has_attachments FROM messages WHERE contact_id = ?",
+      `SELECT id, author, text, at, delivery, has_attachments,
+         (SELECT route FROM send_attempts WHERE message_id = messages.id ORDER BY rowid DESC LIMIT 1) AS route
+       FROM messages WHERE contact_id = ?`,
     )
     .all(id)
     .map((m) => ({
@@ -130,6 +134,7 @@ export function getThread(id: number): Thread | null {
       author: m.author,
       text: m.text,
       delivery: m.delivery,
+      route: m.route,
       hasAttachments: m.has_attachments === 1,
     }));
   const events: TimelineItem[] = db()

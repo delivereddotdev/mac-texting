@@ -10,6 +10,7 @@ import { until } from "./until.ts";
 
 const REPO = resolve(import.meta.dir, "..");
 const PARENT = "+14695550134";
+const GREEN_PARENT = "+14695550177";
 const realOpenAI = process.argv.includes("--real-openai");
 
 const dir = mkdtempSync(join(tmpdir(), "demo-walkthrough-"));
@@ -80,9 +81,9 @@ function expect(condition: boolean, what: string): void {
   if (!condition) throw new Error(`expected ${what}`);
 }
 
-async function parentTexts(contactId: number, text: string): Promise<void> {
+async function parentTexts(contactId: number, text: string, phone = PARENT): Promise<void> {
   const before = (await thread(contactId)).timeline.length;
-  messages.parentTexts(PARENT, text);
+  messages.parentTexts(phone, text);
   await until("the parent's text to be stored", async () => (await thread(contactId)).timeline.length > before);
 }
 
@@ -175,6 +176,35 @@ async function main(): Promise<void> {
   expect(aiTexts(afterWaitCrash).at(-1).delivery === "in_doubt", "the text to be in doubt after the restart");
   expect(messages.textsTo(PARENT).filter((t) => t === "See you Wednesday!").length === 1, "the parent to get that text exactly once");
   step(`after restart that text is "${aiTexts(afterWaitCrash).at(-1).delivery}" and was not sent again`);
+
+  messages.hasNoIMessage(GREEN_PARENT);
+  const addedGreen = Bun.spawnSync(["bun", join(REPO, "src/main.ts"), "add-lead", GREEN_PARENT, "en"], { env });
+  expect(addedGreen.exitCode === 0, "add-lead to succeed for the parent without iMessage");
+  const greenId = (await api("GET", "/api/contacts")).contacts.find((c: any) => c.phone === GREEN_PARENT).id as number;
+  await until("the blue first message to the parent without iMessage", () => messages.sendsTo(GREEN_PARENT).length === 1);
+  await Bun.sleep(1_000);
+  await killServe();
+  step("killed the service with SIGKILL during the minute it waits for a blue text to show delivered");
+  await startServe();
+  await Bun.sleep(4_000);
+  const afterBlueWaitCrash = await thread(greenId);
+  expect(afterBlueWaitCrash.timeline.find((i: any) => i.kind === "message").delivery === "in_doubt", "the first message to be in doubt");
+  expect(messages.sendsTo(GREEN_PARENT).length === 1, "no green copy after the restart");
+  step("after restart that first message is in doubt, and no green copy went out");
+
+  messages.planSend("deliver");
+  messages.planSend("hang");
+  standIn.planTurn([{ call: "send_message", args: { text: "Thursday at 5pm is open." } }]);
+  await parentTexts(greenId, "Do you have Thursday?", GREEN_PARENT);
+  await until("imsg to have the green text in hand", () => messages.sendsTo(GREEN_PARENT).some((s) => s.service === "SMS"), 15_000);
+  await killServe();
+  step("killed the service with SIGKILL after blue failed and while imsg had the green copy in hand");
+  await startServe();
+  await Bun.sleep(4_000);
+  const thursday = messages.sendsTo(GREEN_PARENT).filter((s) => s.text === "Thursday at 5pm is open.").map((s) => s.service);
+  expect(JSON.stringify(thursday) === JSON.stringify(["iMessage", "SMS"]), "one blue and one green attempt, never a third");
+  expect(aiTexts(await thread(greenId)).at(-1).delivery === "in_doubt", "that text to be in doubt after the restart");
+  step(`after restart that text is in doubt and went out ${thursday.join(" then ")}, never a third time`);
 
   const conversation = [...standIn.conversations.values()][0] ?? [];
   const calls = conversation.filter((i) => i.type === "function_call").length;

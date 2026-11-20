@@ -1,7 +1,7 @@
 import { nowIso } from "../clock.ts";
 import { db, inTransaction } from "../store/index.ts";
-import { aiMayAct, contactRow, type ContactRow } from "./contacts.ts";
-import type { Author, ContactId, Delivery, IncomingRow, SendOutcome, SendTicket } from "./types.ts";
+import { aiMayAct, contactRow, effectiveReplyMode, type ContactRow } from "./contacts.ts";
+import type { Author, ContactId, Delivery, IncomingRow, MessagesHeard, Route, SendOutcome, SendTicket } from "./types.ts";
 
 export const MAX_TEXTS_PER_TURN = 3;
 
@@ -43,12 +43,7 @@ export function recordSendOutcome(ticket: SendTicket, outcome: SendOutcome): voi
       .get(ticket.messageId);
     if (current === null) return;
     if (outcome.kind === "sent") {
-      db().run(
-        `UPDATE messages SET delivery = 'sent', failure = NULL,
-           guid = CASE WHEN guid IS NULL AND NOT EXISTS (SELECT 1 FROM messages WHERE guid = ?1) THEN ?1 ELSE guid END
-         WHERE id = ?2`,
-        [outcome.guid, ticket.messageId],
-      );
+      db().run("UPDATE messages SET delivery = 'sent', failure = NULL WHERE id = ?", [ticket.messageId]);
       return;
     }
     if (current.delivery === "sent") return;
@@ -60,16 +55,58 @@ export function recordSendOutcome(ticket: SendTicket, outcome: SendOutcome): voi
   });
 }
 
-export function attachGuid(messageId: number, guid: string): void {
+export function mayStillText(ticket: SendTicket): boolean {
+  const message = db()
+    .query<{ author: Author }, [number]>("SELECT author FROM messages WHERE id = ?")
+    .get(ticket.messageId);
+  const contact = contactRow(ticket.contactId);
+  if (message === null || contact === null || contact.held_by_operator === 1) return false;
+  return message.author === "ai" ? aiMayAct(contact) : effectiveReplyMode(contact) !== "off";
+}
+
+export function knownRoute(contactId: ContactId): Route | null {
+  const latest = db()
+    .query<{ route: Route }, [number]>(
+      `SELECT a.route FROM send_attempts a JOIN messages m ON m.id = a.message_id
+       WHERE m.contact_id = ? AND (a.heard = 'delivered' OR (a.route = 'sms' AND a.heard = 'sent'))
+       ORDER BY a.at DESC, a.rowid DESC LIMIT 1`,
+    )
+    .get(contactId);
+  return latest?.route ?? null;
+}
+
+export function beginAttempt(ticket: SendTicket, route: Route): void {
+  db().run("INSERT INTO send_attempts (message_id, route, at) VALUES (?, ?, ?)", [ticket.messageId, route, nowIso()]);
+}
+
+export function recordHeard(ticket: SendTicket, route: Route, heard: MessagesHeard): void {
+  db().run("UPDATE send_attempts SET heard = ? WHERE message_id = ? AND route = ?", [heard, ticket.messageId, route]);
+}
+
+export function attachGuid(messageId: number, route: Route, guid: string): void {
   db().run(
-    "UPDATE messages SET guid = ?1 WHERE id = ?2 AND guid IS NULL AND NOT EXISTS (SELECT 1 FROM messages WHERE guid = ?1)",
-    [guid, messageId],
+    `UPDATE send_attempts SET guid = ?1 WHERE message_id = ?2 AND route = ?3 AND guid IS NULL
+       AND NOT EXISTS (SELECT 1 FROM send_attempts WHERE guid = ?1)
+       AND NOT EXISTS (SELECT 1 FROM messages WHERE guid = ?1)`,
+    [guid, messageId, route],
   );
 }
 
-export function guidOfSend(ticket: SendTicket): string | null {
-  const row = db().query<{ guid: string | null }, [number]>("SELECT guid FROM messages WHERE id = ?").get(ticket.messageId);
+export function guidOfAttempt(ticket: SendTicket, route: Route): string | null {
+  const row = db()
+    .query<{ guid: string | null }, [number, string]>("SELECT guid FROM send_attempts WHERE message_id = ? AND route = ?")
+    .get(ticket.messageId, route);
   return row?.guid ?? null;
+}
+
+export function isKnownGuid(guid: string): boolean {
+  return (
+    db()
+      .query<{ found: number }, [string, string]>(
+        "SELECT EXISTS (SELECT 1 FROM messages WHERE guid = ?) OR EXISTS (SELECT 1 FROM send_attempts WHERE guid = ?) AS found",
+      )
+      .get(guid, guid)?.found === 1
+  );
 }
 
 export function markInterruptedSendsInDoubt(): number {
@@ -102,11 +139,11 @@ export function turnTexted(turnId: number): boolean {
 
 const OWN_TEXT_COPIES_ARRIVE_WITHIN_MS = 10 * 60_000;
 
-function ownTextsLike(contactId: ContactId, row: IncomingRow): { id: number; guid: string | null }[] {
+function ownTextsLike(contactId: ContactId, row: IncomingRow): number[] {
   const rowAt = Date.parse(row.at);
   return db()
-    .query<{ id: number; guid: string | null; text: string; at: string }, [number]>(
-      `SELECT id, guid, text, at FROM messages
+    .query<{ id: number; text: string; at: string }, [number]>(
+      `SELECT id, text, at FROM messages
        WHERE contact_id = ? AND author IN ('ai', 'auto') AND delivery IN ('sending', 'in_doubt', 'sent')
        ORDER BY id`,
     )
@@ -114,7 +151,8 @@ function ownTextsLike(contactId: ContactId, row: IncomingRow): { id: number; gui
     .filter(
       (own) =>
         own.text.trim() === row.text.trim() && Math.abs(Date.parse(own.at) - rowAt) <= OWN_TEXT_COPIES_ARRIVE_WITHIN_MS,
-    );
+    )
+    .map((own) => own.id);
 }
 
 export function isCopyOfOwnText(contactId: ContactId, row: IncomingRow): boolean {
@@ -122,8 +160,15 @@ export function isCopyOfOwnText(contactId: ContactId, row: IncomingRow): boolean
 }
 
 export function claimEcho(contactId: ContactId, row: IncomingRow): boolean {
-  const match = ownTextsLike(contactId, row).find((own) => own.guid === null);
-  if (match === undefined) return false;
-  attachGuid(match.id, row.guid);
-  return true;
+  for (const messageId of ownTextsLike(contactId, row)) {
+    const open = db()
+      .query<{ route: Route }, [number]>(
+        "SELECT route FROM send_attempts WHERE message_id = ? AND guid IS NULL ORDER BY rowid LIMIT 1",
+      )
+      .get(messageId);
+    if (open === null) continue;
+    attachGuid(messageId, open.route, row.guid);
+    return true;
+  }
+  return false;
 }

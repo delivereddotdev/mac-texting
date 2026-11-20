@@ -39,6 +39,15 @@ export const SCHEMA = `
   );
   CREATE INDEX IF NOT EXISTS messages_by_contact ON messages (contact_id, id);
 
+  CREATE TABLE IF NOT EXISTS send_attempts (
+    message_id INTEGER NOT NULL REFERENCES messages (id),
+    route      TEXT NOT NULL,
+    at         TEXT NOT NULL,
+    guid       TEXT UNIQUE,
+    heard      TEXT,
+    PRIMARY KEY (message_id, route)
+  );
+
   CREATE TABLE IF NOT EXISTS events (
     id         INTEGER PRIMARY KEY,
     contact_id INTEGER NOT NULL REFERENCES contacts (id),

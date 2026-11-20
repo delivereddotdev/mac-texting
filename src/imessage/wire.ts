@@ -125,7 +125,11 @@ const SendStatus = z.object({
   status_fields: z.object({ error: z.number().int() }).nullable().catch(null),
 });
 
-export type MessagesSays = { kind: "went_out" } | { kind: "failed"; failure: string } | { kind: "not_yet" };
+export type MessagesSays =
+  | { kind: "delivered" }
+  | { kind: "sent" }
+  | { kind: "failed"; failure: string }
+  | { kind: "not_yet" };
 
 export function judgeSendStatus(reply: RpcReply): MessagesSays {
   if (reply.kind !== "result") return { kind: "not_yet" };
@@ -133,8 +137,9 @@ export function judgeSendStatus(reply: RpcReply): MessagesSays {
   if (!status.success) return { kind: "not_yet" };
   switch (status.data.send_state) {
     case "sent":
+      return { kind: "sent" };
     case "delivered":
-      return { kind: "went_out" };
+      return { kind: "delivered" };
     case "failed": {
       const error = status.data.status_fields?.error;
       return { kind: "failed", failure: error === undefined ? "messages_failed" : `messages_error_${error}` };

@@ -2,10 +2,15 @@ import { now } from "../clock.ts";
 import { config } from "../config.ts";
 import {
   attachGuid,
-  guidOfSend,
+  beginAttempt,
+  guidOfAttempt,
+  knownRoute,
+  mayStillText,
+  recordHeard,
   recordOwnAccountText,
   recordParentText,
   recordSendOutcome,
+  type Route,
   type SendOutcome,
   type SendTicket,
 } from "../conversations/index.ts";
@@ -27,6 +32,7 @@ const RESTART_MAX_MS = 60_000;
 const SEND_WAITS_FOR_IMSG_MS = RESTART_MAX_MS + READ_TIMEOUT_MS;
 const ASK_MESSAGES_EVERY_MS = 2_000;
 const MESSAGES_DECIDES_WITHIN_MS = 120_000;
+const DELIVERED_WITHIN_MS = 60_000;
 
 let child: ImsgChild | null = null;
 let running = false;
@@ -204,54 +210,99 @@ async function waitUntilWatching(): Promise<void> {
 }
 
 async function sendNow(ticket: SendTicket): Promise<SendOutcome> {
-  const imsg = child;
-  let outcome: SendOutcome;
-  let restartImsg = false;
-  if (imsg === null || !watchingMessages()) {
-    outcome = { kind: "not_sent", failure: "cannot_read_messages" };
-  } else {
-    const reply = await imsg.request(
-      "send",
-      { to: ticket.to, text: ticket.text, service: "imessage", region: "US" },
-      SEND_TIMEOUT_MS,
-    );
-    const verdict = judgeSend(reply);
-    restartImsg = verdict.restartImsg;
-    if (verdict.permission !== null) writeSetting("messages_send", verdict.permission);
-    if (verdict.guid !== null) attachGuid(ticket.messageId, verdict.guid);
-    outcome = verdict.askMessages
-      ? await outcomeFromMessages(ticket, verdict.ifMessagesNeverAnswers)
-      : verdict.ifMessagesNeverAnswers;
-  }
+  const outcome = await deliver(ticket);
   recordSendOutcome(ticket, outcome);
+  if (outcome.kind === "sent") writeSetting("messages_send", "ok");
   log("send_finished", {
     message: ticket.messageId,
     contact: ticket.contactId,
     outcome: code(outcome.kind),
     failure: outcome.kind === "sent" ? null : code(outcome.failure),
   });
-  if (restartImsg && imsg !== null && child === imsg) await imsg.stop();
   return outcome;
 }
 
-async function outcomeFromMessages(ticket: SendTicket, ifNeverAnswers: SendOutcome): Promise<SendOutcome> {
-  const giveUpAt = now().getTime() + MESSAGES_DECIDES_WITHIN_MS;
+type Attempt =
+  | { kind: "delivered" }
+  | { kind: "sent" }
+  | { kind: "failed"; failure: string }
+  | { kind: "settled"; outcome: SendOutcome };
+
+async function deliver(ticket: SendTicket): Promise<SendOutcome> {
+  const known = knownRoute(ticket.contactId);
+  if (known === "sms") return outcomeOfGreen(await attempt(ticket, "sms"));
+  const blue = await attempt(ticket, "imessage");
+  if (blue.kind === "delivered") return { kind: "sent" };
+  if (blue.kind === "settled") return blue.outcome;
+  if (blue.kind === "sent" && known === "imessage") return { kind: "sent" };
+  if (!running || !watchingMessages() || !mayStillText(ticket)) {
+    return blue.kind === "failed" ? messagesFailed(blue.failure) : { kind: "in_doubt", failure: "not_delivered" };
+  }
+  return outcomeOfGreen(await attempt(ticket, "sms"));
+}
+
+function outcomeOfGreen(green: Attempt): SendOutcome {
+  switch (green.kind) {
+    case "delivered":
+    case "sent":
+      return { kind: "sent" };
+    case "failed":
+      return messagesFailed(green.failure);
+    case "settled":
+      return green.outcome;
+  }
+}
+
+function messagesFailed(failure: string): SendOutcome {
+  writeSetting("messages_send", "failing");
+  return { kind: "not_sent", failure };
+}
+
+async function attempt(ticket: SendTicket, route: Route): Promise<Attempt> {
+  const imsg = child;
+  if (imsg === null || !watchingMessages()) {
+    return { kind: "settled", outcome: { kind: "not_sent", failure: "cannot_read_messages" } };
+  }
+  beginAttempt(ticket, route);
+  const reply = await imsg.request(
+    "send",
+    { to: ticket.to, text: ticket.text, service: route, region: "US" },
+    SEND_TIMEOUT_MS,
+  );
+  const verdict = judgeSend(reply);
+  if (verdict.permission !== null) writeSetting("messages_send", verdict.permission);
+  if (verdict.guid !== null) attachGuid(ticket.messageId, route, verdict.guid);
+  const result: Attempt = verdict.askMessages
+    ? await askMessages(ticket, route, verdict.ifMessagesNeverAnswers)
+    : { kind: "settled", outcome: verdict.ifMessagesNeverAnswers };
+  if (verdict.restartImsg && child === imsg) await imsg.stop();
+  return result;
+}
+
+async function askMessages(ticket: SendTicket, route: Route, ifNeverAnswers: SendOutcome): Promise<Attempt> {
+  const waitsForDelivery = route === "imessage";
+  const giveUpAt = now().getTime() + (waitsForDelivery ? DELIVERED_WITHIN_MS : MESSAGES_DECIDES_WITHIN_MS);
+  let wentOut = false;
   while (running) {
-    const guid = guidOfSend(ticket);
+    const guid = guidOfAttempt(ticket, route);
     const imsg = child;
     if (guid !== null && imsg !== null) {
       const says = judgeSendStatus(await imsg.request("message.send_status", { guid }, READ_TIMEOUT_MS));
-      if (says.kind === "went_out") {
-        writeSetting("messages_send", "ok");
-        return { kind: "sent", guid };
+      if (says.kind === "delivered") {
+        recordHeard(ticket, route, "delivered");
+        return { kind: "delivered" };
       }
       if (says.kind === "failed") {
-        writeSetting("messages_send", "failing");
-        return { kind: "not_sent", failure: says.failure };
+        recordHeard(ticket, route, "failed");
+        return { kind: "failed", failure: says.failure };
       }
+      if (says.kind === "sent") wentOut = true;
+      if (wentOut && !waitsForDelivery) break;
     }
     if (now().getTime() >= giveUpAt) break;
     await Bun.sleep(ASK_MESSAGES_EVERY_MS);
   }
-  return ifNeverAnswers;
+  if (!running || !wentOut) return { kind: "settled", outcome: ifNeverAnswers };
+  recordHeard(ticket, route, "sent");
+  return { kind: "sent" };
 }

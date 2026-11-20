@@ -68,7 +68,7 @@ export function turnTools(turn: Turn): Tool[] {
   return [
     tool({
       name: "send_message",
-      description: "Text the parent over iMessage.",
+      description: "Text the parent.",
       parameters: z.object({ text: z.string().min(1).describe("The text to send, exactly as the parent will read it.") }),
       execute: recorded(turn, "send_message", async ({ text }: { text: string }, callId) => {
         const result = await send(() => {
