@@ -9,12 +9,12 @@ import type { KnowledgeVersion, PromptVersion } from "./types.ts";
  * Loads knowledge/ and prompt/ from disk once per process and names each by a content hash.
  *
  * The hash is the version written on every decision. It is derived from the files, so nobody
- * bumps a number by hand, and CI, Alex's laptop and the Mac Mini agree on the version of the same
+ * bumps a number by hand, and Alex's Mac and the Mac Mini agree on the version of the same
  * files. The first time a version is loaded with a data dir configured, its full text is saved
  * to <dataDir>/versions/<version>.json (written to a temp name, then renamed; skipped if it
  * exists). With that, a reply from March can be traced to the exact words it was built from.
  *
- * Layout, checked at load (a broken layout throws, which fails evals in CI before it can ship):
+ * Layout, checked at load (a broken layout throws, which fails the evals before it can ship):
  *   knowledge/README.md         for people; not sent to the model
  *   knowledge/greetings/en.md   required. The first text when the site language has no file.
  *   knowledge/greetings/<lang>.md

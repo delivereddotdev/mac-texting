@@ -2,7 +2,7 @@ import { fileURLToPath } from "node:url";
 import { z } from "zod";
 
 /**
- * Settings from the environment. On the Mac, the launchd plist sets them. In CI, only the eval
+ * Settings from the environment. On the Mac, the launchd plist sets them. For evals, only the eval
  * settings exist. Each section is parsed once, the first time it is asked for, and a missing or
  * malformed value throws a message naming the variable. Evals ask only for brainConfig, so they
  * run without the site secret or imsg.

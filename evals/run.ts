@@ -1,6 +1,6 @@
 /**
  * Output: one line per case ("pass", or "FAIL" with the failed checks and the reply), then the
- * knowledge and prompt versions tested, so the PR shows exactly what was checked.
+ * knowledge and prompt versions tested, so the output shows exactly what was checked.
  * Exit code 1 if any case fails any of its runs.
  */
 
