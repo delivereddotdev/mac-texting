@@ -31,8 +31,10 @@ export {
   takeOver,
 } from "./rules.ts";
 export {
+  attachGuid,
   beginAiText,
   deliveryOfSend,
+  guidOfSend,
   markInterruptedSendsInDoubt,
   MAX_TEXTS_PER_TURN,
   recordSendOutcome,

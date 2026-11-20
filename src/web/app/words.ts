@@ -46,6 +46,10 @@ const HEALTH_WORDS: { [K in keyof Health]: Partial<Record<string, Problem | "not
       title: "Can't send texts",
       detail: "macOS blocked a text. On the Mac Mini, click Allow on the Messages prompt, or turn on Messages for mac-texting under Privacy & Security, Automation.",
     },
+    failing: {
+      title: "Texts not going out",
+      detail: "Messages on the Mac Mini took the last text, then failed to send it. Open Messages there to see the red Not Delivered mark.",
+    },
     untested: {
       title: "Sending not tried yet",
       detail: "The first text brings up a Messages prompt on the Mac Mini. Someone there has to click Allow.",

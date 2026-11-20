@@ -5,6 +5,7 @@ import { createInterface } from "node:readline";
 
 export type SendBehavior =
   | "deliver"
+  | "messages_decides_later"
   | "held"
   | "blocked"
   | "may_have_completed"
@@ -26,12 +27,17 @@ type NewRow = {
 
 export type FakeRow = NewRow & { id: number; chat_id: number; chat_identifier: string; chat_guid: string };
 
+export type MessagesState = "pending" | "sent" | "delivered" | "failed";
+
+const NOT_DELIVERED = 4;
+
 type Line =
   | { row: NewRow }
   | { plan: SendBehavior }
   | { used: number }
   | { release: true }
   | { ownNumber: string }
+  | { guid: string; state: MessagesState }
   | { database: "ready" | "unavailable" };
 
 type Snapshot = {
@@ -39,6 +45,7 @@ type Snapshot = {
   plans: { line: number; behavior: SendBehavior }[];
   releases: number[];
   ownNumbers: string[];
+  states: Map<string, MessagesState>;
   databaseReady: boolean;
 };
 
@@ -90,6 +97,12 @@ export class FakeMessages {
     return row;
   }
 
+  messagesDecides(to: string, state: "delivered" | "failed"): void {
+    const sent = this.read().rows.findLast((r) => r.is_from_me && r.participants[0] === to);
+    if (sent === undefined) throw new Error("no text was sent there");
+    this.#append({ guid: sent.guid, state });
+  }
+
   planSend(behavior: SendBehavior): void {
     this.#append({ plan: behavior });
   }
@@ -123,6 +136,7 @@ export class FakeMessages {
     const used = new Set<number>();
     const releases: number[] = [];
     const ownNumbers: string[] = [];
+    const states = new Map<string, MessagesState>();
     let databaseReady = true;
     lines.forEach((line, index) => {
       if ("row" in line) {
@@ -141,9 +155,14 @@ export class FakeMessages {
       else if ("used" in line) used.add(line.used);
       else if ("release" in line) releases.push(index);
       else if ("ownNumber" in line) ownNumbers.push(line.ownNumber);
+      else if ("state" in line) states.set(line.guid, line.state);
       else databaseReady = line.database === "ready";
     });
-    return { rows, plans: plans.filter((p) => !used.has(p.line)), releases, ownNumbers, databaseReady };
+    return { rows, plans: plans.filter((p) => !used.has(p.line)), releases, ownNumbers, states, databaseReady };
+  }
+
+  decide(guid: string, state: MessagesState): void {
+    this.#append({ guid, state });
   }
 
   #addThisAccountRow(to: string, text: string): string {
@@ -235,6 +254,33 @@ function serveRpc(db: FakeMessages): void {
     }
   }, 50);
 
+  const sendStatus = (params: Record<string, unknown>) => {
+    const checked_at = new Date().toISOString();
+    const snapshot = db.read();
+    const row = snapshot.rows.find((r) => r.is_from_me && r.guid === params.guid);
+    if (row === undefined) return { ok: true, guid: params.guid, send_state: "pending", service: null, status_fields: null, checked_at };
+    const state = snapshot.states.get(row.guid) ?? "sent";
+    return {
+      ok: true,
+      guid: row.guid,
+      send_state: state,
+      service: "iMessage",
+      checked_at,
+      status_fields: {
+        error: state === "failed" ? NOT_DELIVERED : 0,
+        is_sent: state === "sent" || state === "delivered",
+        is_delivered: state === "delivered",
+        is_finished: state !== "pending",
+        is_prepared: false,
+        is_delayed: false,
+        date_delivered: null,
+        date_read: null,
+        was_downgraded: false,
+        is_pending_satellite_send: false,
+      },
+    };
+  };
+
   const dispatchFailed = () =>
     new RpcError(-32603, "Delivery failed before dispatch", {
       retry_safe: true,
@@ -255,6 +301,11 @@ function serveRpc(db: FakeMessages): void {
         const heldSince = plan?.line ?? 0;
         while (!db.read().releases.some((line) => line > heldSince)) await Bun.sleep(50);
         const row = db.writeSentRow(to, text);
+        return { ok: true, transport: "applescript", id: row.id, guid: row.guid };
+      }
+      case "messages_decides_later": {
+        const row = db.writeSentRow(to, text);
+        db.decide(row.guid, "pending");
         return { ok: true, transport: "applescript", id: row.id, guid: row.guid };
       }
       case "deliver": {
@@ -309,6 +360,8 @@ function serveRpc(db: FakeMessages): void {
         subscriptions.set(id, { cursor: typeof since === "number" ? since : tail });
         return { subscription: id, buffer_limit: params.buffer_limit ?? 256 };
       }
+      case "message.send_status":
+        return sendStatus(params);
       case "watch.unsubscribe":
         subscriptions.delete(Number(params.subscription));
         return { ok: true };

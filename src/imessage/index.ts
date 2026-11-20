@@ -1,5 +1,8 @@
+import { now } from "../clock.ts";
 import { config } from "../config.ts";
 import {
+  attachGuid,
+  guidOfSend,
   recordOwnAccountText,
   recordParentText,
   recordSendOutcome,
@@ -9,10 +12,12 @@ import {
 import { code, log } from "../log.ts";
 import { readSetting, writeSetting } from "../store/index.ts";
 import { ImsgChild, type RpcReply } from "./rpc.ts";
-import { DATABASE_UNAVAILABLE, Notification, databaseReady, judgeSend, privacyGate } from "./wire.ts";
+import { DATABASE_UNAVAILABLE, Notification, databaseReady, judgeSend, judgeSendStatus, privacyGate } from "./wire.ts";
 
 export type MessagesReadHealth = "ok" | "needs_full_disk_access" | "down";
-export type MessagesSendHealth = "ok" | "needs_permission" | "untested";
+export type MessagesSendHealth = "ok" | "needs_permission" | "failing" | "untested";
+
+const SEND_HEALTHS: readonly MessagesSendHealth[] = ["ok", "needs_permission", "failing"];
 
 const STATUS_EVERY_MS = 30_000;
 const READ_TIMEOUT_MS = 20_000;
@@ -20,6 +25,8 @@ const SEND_TIMEOUT_MS = 300_000;
 const RESTART_FIRST_MS = 1_000;
 const RESTART_MAX_MS = 60_000;
 const SEND_WAITS_FOR_IMSG_MS = RESTART_MAX_MS + READ_TIMEOUT_MS;
+const ASK_MESSAGES_EVERY_MS = 2_000;
+const MESSAGES_DECIDES_WITHIN_MS = 120_000;
 
 let child: ImsgChild | null = null;
 let running = false;
@@ -48,8 +55,8 @@ export async function stopMessages(): Promise<void> {
 }
 
 export function messagesHealth(): { read: MessagesReadHealth; send: MessagesSendHealth } {
-  const send = readSetting("messages_send");
-  return { read: readHealth, send: send === "ok" || send === "needs_permission" ? send : "untested" };
+  const send = SEND_HEALTHS.find((health) => health === readSetting("messages_send")) ?? "untested";
+  return { read: readHealth, send };
 }
 
 export type SendClaim<Declined> = { ticket: SendTicket } | { declined: Declined };
@@ -209,9 +216,12 @@ async function sendNow(ticket: SendTicket): Promise<SendOutcome> {
       SEND_TIMEOUT_MS,
     );
     const verdict = judgeSend(reply);
-    outcome = verdict.outcome;
     restartImsg = verdict.restartImsg;
     if (verdict.permission !== null) writeSetting("messages_send", verdict.permission);
+    if (verdict.guid !== null) attachGuid(ticket.messageId, verdict.guid);
+    outcome = verdict.askMessages
+      ? await outcomeFromMessages(ticket, verdict.ifMessagesNeverAnswers)
+      : verdict.ifMessagesNeverAnswers;
   }
   recordSendOutcome(ticket, outcome);
   log("send_finished", {
@@ -222,4 +232,26 @@ async function sendNow(ticket: SendTicket): Promise<SendOutcome> {
   });
   if (restartImsg && imsg !== null && child === imsg) await imsg.stop();
   return outcome;
+}
+
+async function outcomeFromMessages(ticket: SendTicket, ifNeverAnswers: SendOutcome): Promise<SendOutcome> {
+  const giveUpAt = now().getTime() + MESSAGES_DECIDES_WITHIN_MS;
+  while (running) {
+    const guid = guidOfSend(ticket);
+    const imsg = child;
+    if (guid !== null && imsg !== null) {
+      const says = judgeSendStatus(await imsg.request("message.send_status", { guid }, READ_TIMEOUT_MS));
+      if (says.kind === "went_out") {
+        writeSetting("messages_send", "ok");
+        return { kind: "sent", guid };
+      }
+      if (says.kind === "failed") {
+        writeSetting("messages_send", "failing");
+        return { kind: "not_sent", failure: says.failure };
+      }
+    }
+    if (now().getTime() >= giveUpAt) break;
+    await Bun.sleep(ASK_MESSAGES_EVERY_MS);
+  }
+  return ifNeverAnswers;
 }

@@ -3,7 +3,7 @@ import { LESSON_CALENDAR, probeCalendar } from "./calendar/index.ts";
 import { loadConfig } from "./config.ts";
 import { placeholderFiles } from "./content/index.ts";
 import { alertDelivery } from "./conversations/index.ts";
-import { messagesHealth, probeMessagesRead } from "./imessage/index.ts";
+import { messagesHealth, probeMessagesRead, type MessagesSendHealth } from "./imessage/index.ts";
 import { websiteHandoff } from "./leads/index.ts";
 import { closeStore, openStore, storePath } from "./store/index.ts";
 
@@ -14,6 +14,13 @@ const CALENDAR_MEANING: Record<string, string> = {
   needs_permission: "needs_permission, run authorize-calendar with Alex at the screen",
   calendar_missing: `calendar_missing, no single ${LESSON_CALENDAR.source} calendar named "${LESSON_CALENDAR.name}" was found`,
   down: "down, the calendar helper did not answer",
+};
+
+const SEND_MEANING: Record<MessagesSendHealth, string> = {
+  ok: "ok, Messages sent the last text",
+  needs_permission: "needs_permission, macOS blocked the last text",
+  failing: "failing, Messages took the last text and then failed it",
+  untested: "untested, Messages has not yet sent or failed a text",
 };
 
 export async function runCheck(): Promise<boolean> {
@@ -40,7 +47,7 @@ export async function runCheck(): Promise<boolean> {
   lines.push({
     name: "sending Messages",
     ready: send === "ok",
-    state: send === "untested" ? "untested, no text has gone through imsg yet" : send,
+    state: SEND_MEANING[send],
   });
 
   const calendar = await probeCalendar();

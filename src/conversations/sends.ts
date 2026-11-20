@@ -60,6 +60,18 @@ export function recordSendOutcome(ticket: SendTicket, outcome: SendOutcome): voi
   });
 }
 
+export function attachGuid(messageId: number, guid: string): void {
+  db().run(
+    "UPDATE messages SET guid = ?1 WHERE id = ?2 AND guid IS NULL AND NOT EXISTS (SELECT 1 FROM messages WHERE guid = ?1)",
+    [guid, messageId],
+  );
+}
+
+export function guidOfSend(ticket: SendTicket): string | null {
+  const row = db().query<{ guid: string | null }, [number]>("SELECT guid FROM messages WHERE id = ?").get(ticket.messageId);
+  return row?.guid ?? null;
+}
+
 export function markInterruptedSendsInDoubt(): number {
   return db().run("UPDATE messages SET delivery = 'in_doubt', failure = 'interrupted' WHERE delivery = 'sending'")
     .changes;
@@ -112,6 +124,6 @@ export function isCopyOfOwnText(contactId: ContactId, row: IncomingRow): boolean
 export function claimEcho(contactId: ContactId, row: IncomingRow): boolean {
   const match = ownTextsLike(contactId, row).find((own) => own.guid === null);
   if (match === undefined) return false;
-  db().run("UPDATE messages SET guid = ?, delivery = 'sent', failure = NULL WHERE id = ?", [row.guid, match.id]);
+  attachGuid(match.id, row.guid);
   return true;
 }

@@ -70,45 +70,76 @@ const DISPATCH_FAILED = -32603;
 const LANE_BLOCKED = -32004;
 
 export type SendVerdict = {
-  outcome: SendOutcome;
-  permission: "ok" | "needs_permission" | null;
+  ifMessagesNeverAnswers: SendOutcome;
+  guid: string | null;
+  askMessages: boolean;
+  permission: "needs_permission" | null;
   restartImsg: boolean;
 };
 
+const unconfirmed = (failure: string) => ({ kind: "in_doubt", failure }) as const;
+
 export function judgeSend(reply: RpcReply): SendVerdict {
+  const settled = { guid: null, askMessages: false, permission: null, restartImsg: false } as const;
   switch (reply.kind) {
     case "result": {
       const result = SendResult.safeParse(reply.result);
       return result.success
-        ? { outcome: { kind: "sent", guid: result.data.guid ?? null }, permission: "ok", restartImsg: false }
-        : { outcome: { kind: "in_doubt", failure: "unreadable_result" }, permission: null, restartImsg: false };
+        ? { ...settled, ifMessagesNeverAnswers: unconfirmed("messages_unconfirmed"), guid: result.data.guid ?? null, askMessages: true }
+        : { ...settled, ifMessagesNeverAnswers: unconfirmed("unreadable_result"), askMessages: true };
     }
     case "lost_before_write":
-      return { outcome: { kind: "not_sent", failure: "imsg_down" }, permission: null, restartImsg: false };
+      return { ...settled, ifMessagesNeverAnswers: { kind: "not_sent", failure: "imsg_down" } };
     case "lost_after_write":
-      return { outcome: { kind: "in_doubt", failure: "no_reply" }, permission: null, restartImsg: true };
+      return { ...settled, ifMessagesNeverAnswers: unconfirmed("no_reply"), restartImsg: true };
     case "error": {
       const delivery = Delivery.safeParse(reply.data);
       const disposition = delivery.success ? delivery.data.disposition : undefined;
       if (reply.code === LANE_BLOCKED) {
-        return { outcome: { kind: "not_sent", failure: "imsg_busy" }, permission: null, restartImsg: true };
+        return { ...settled, ifMessagesNeverAnswers: { kind: "not_sent", failure: "imsg_busy" }, restartImsg: true };
       }
       if (delivery.success && delivery.data.retry_safe === true) {
         const blocked = reply.code === DISPATCH_FAILED && disposition === "not_started";
         return {
-          outcome: { kind: "not_sent", failure: blocked ? "blocked_by_macos" : (disposition ?? "not_started") },
+          ...settled,
+          ifMessagesNeverAnswers: { kind: "not_sent", failure: blocked ? "blocked_by_macos" : (disposition ?? "not_started") },
           permission: blocked ? "needs_permission" : null,
-          restartImsg: false,
         };
       }
       if (reply.code === INVALID_PARAMS) {
-        return { outcome: { kind: "not_sent", failure: "bad_params" }, permission: null, restartImsg: false };
+        return { ...settled, ifMessagesNeverAnswers: { kind: "not_sent", failure: "bad_params" } };
       }
+      const restartImsg = disposition === "still_in_flight";
       return {
-        outcome: { kind: "in_doubt", failure: disposition ?? `error_${reply.code}` },
-        permission: null,
-        restartImsg: disposition === "still_in_flight",
+        ...settled,
+        ifMessagesNeverAnswers: unconfirmed(disposition ?? `error_${reply.code}`),
+        askMessages: !restartImsg,
+        restartImsg,
       };
     }
+  }
+}
+
+const SendStatus = z.object({
+  send_state: z.string(),
+  status_fields: z.object({ error: z.number().int() }).nullable().catch(null),
+});
+
+export type MessagesSays = { kind: "went_out" } | { kind: "failed"; failure: string } | { kind: "not_yet" };
+
+export function judgeSendStatus(reply: RpcReply): MessagesSays {
+  if (reply.kind !== "result") return { kind: "not_yet" };
+  const status = SendStatus.safeParse(reply.result);
+  if (!status.success) return { kind: "not_yet" };
+  switch (status.data.send_state) {
+    case "sent":
+    case "delivered":
+      return { kind: "went_out" };
+    case "failed": {
+      const error = status.data.status_fields?.error;
+      return { kind: "failed", failure: error === undefined ? "messages_failed" : `messages_error_${error}` };
+    }
+    default:
+      return { kind: "not_yet" };
   }
 }

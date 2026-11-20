@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { LESSON_CALENDAR } from "../dev/fake-calendar.ts";
 import { eventsOf, messagesOf, REPO_ROOT, startTestService, type TestService } from "../dev/testkit.ts";
 import { until } from "../dev/until.ts";
+import { db } from "./store/index.ts";
 
 setDefaultTimeout(20_000);
 
@@ -25,6 +26,10 @@ afterEach(async () => {
   await running?.stop();
   running = null;
 });
+
+function failureOf(text: string): string | null {
+  return db().query<{ failure: string | null }, [string]>("SELECT failure FROM messages WHERE text = ?").get(text)?.failure ?? null;
+}
 
 async function settle(ms = 1_500): Promise<void> {
   await Bun.sleep(ms);
@@ -453,7 +458,7 @@ describe("Messages", () => {
     expect(app.messages.textsTo(PARENT)).toEqual([]);
   });
 
-  test("an unconfirmed send turns sent when its own echo shows up, and is not mistaken for Alex", async () => {
+  test("an unconfirmed send turns sent when Messages says its echo went out, and is not mistaken for Alex", async () => {
     const app = await start({ prepare: ({ messages }) => messages.planSend("may_have_completed") });
     await app.put("/api/reply-mode", { mode: "auto" });
     const contactId = await app.addLead(PARENT);
@@ -462,6 +467,62 @@ describe("Messages", () => {
     await settle();
     expect(messagesOf(thread).map((m) => m.author)).toEqual(["auto"]);
     expect((await app.thread(contactId)).contact.heldByOperator).toBe(false);
+  });
+
+  test("a text Messages takes and then fails is not sent, the AI is told so, and check says sending is failing", async () => {
+    const app = await start();
+    await app.put("/api/reply-mode", { mode: "auto" });
+    const contactId = await app.addLead(PARENT);
+    await app.waitForThread(contactId, "first message sent", (t) => messagesOf(t)[0]?.delivery === "sent");
+    app.messages.planSend("messages_decides_later");
+    app.openai.planTurn([{ call: "send_message", args: { text: "Tuesday at 4pm works." } }]);
+
+    app.messages.parentTexts(PARENT, "When can we start?");
+    await app.waitForThread(contactId, "parent text stored", (t) => messagesOf(t).length === 2);
+    app.advanceClock(6);
+    await app.waitForTexts(PARENT, 2);
+    await settle(3_000);
+    expect(messagesOf(await app.thread(contactId)).at(-1).delivery).toBe("sending");
+
+    app.messages.messagesDecides(PARENT, "failed");
+    const thread = await app.waitForThread(contactId, "Messages failed the text", (t) => messagesOf(t).at(-1)?.delivery === "not_sent");
+    expect(messagesOf(thread).map((m) => [m.author, m.delivery])).toEqual([
+      ["auto", "sent"],
+      ["parent", null],
+      ["ai", "not_sent"],
+    ]);
+    expect(failureOf("Tuesday at 4pm works.")).toBe("messages_error_4");
+    const conversation = await until("the AI to hear back", () => [...app.openai.conversations.values()][0]?.find((item) => item.type === "function_call_output") ?? null);
+    expect(conversation.output).toBe("Not sent: Messages could not send it.");
+    expect((await app.get("/api/state")).body.health.messagesSend).toBe("failing");
+    expect(thread.contact.heldByOperator).toBe(false);
+  });
+
+  test("a text Messages takes and later delivers is sent", async () => {
+    const app = await start({ prepare: ({ messages }) => messages.planSend("messages_decides_later") });
+    const contactId = await app.addLead(PARENT);
+    await app.waitForTexts(PARENT, 1);
+    await settle(3_000);
+    expect(messagesOf(await app.thread(contactId))[0].delivery).toBe("sending");
+
+    app.messages.messagesDecides(PARENT, "delivered");
+    await app.waitForThread(contactId, "Messages delivered the text", (t) => messagesOf(t)[0]?.delivery === "sent");
+    expect((await app.get("/api/state")).body.health.messagesSend).toBe("ok");
+  });
+
+  test("a text Messages never decides on is in doubt and never sent again", async () => {
+    const app = await start({ prepare: ({ messages }) => messages.planSend("messages_decides_later") });
+    const contactId = await app.addLead(PARENT);
+    await app.waitForTexts(PARENT, 1);
+    await settle(3_000);
+
+    app.advanceClock(121);
+    const thread = await app.waitForThread(contactId, "send in doubt", (t) => messagesOf(t)[0]?.delivery === "in_doubt");
+    expect(failureOf(greeting("en"))).toBe("messages_unconfirmed");
+    await settle();
+    expect(messagesOf(thread)).toHaveLength(1);
+    expect(app.messages.textsTo(PARENT)).toEqual([greeting("en")]);
+    expect((await app.get("/api/state")).body.health.messagesSend).toBe("untested");
   });
 
   test("on one of Alex's own numbers, the copy of our own text that Messages receives is not the parent speaking", async () => {

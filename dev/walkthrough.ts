@@ -161,12 +161,27 @@ async function main(): Promise<void> {
   expect(repairedInput.some((t) => t.includes("Your previous turn was cut off")), "the rerun to be told about the cut");
   step(`after restart the turn was repaired and answered once: "${texts.at(-1)}"`);
 
+  messages.planSend("messages_decides_later");
+  standIn.planTurn([{ call: "send_message", args: { text: "See you Wednesday!" } }]);
+  await parentTexts(contactId, "Wednesday works.");
+  await until("imsg to have taken the text", () => messages.textsTo(PARENT).includes("See you Wednesday!"), 15_000);
+  await Bun.sleep(3_000);
+  expect(aiTexts(await thread(contactId)).at(-1).delivery === "sending", "the text to wait for Messages to decide");
+  await killServe();
+  step("killed the service with SIGKILL while it waited for Messages to say whether the text went out");
+  await startServe();
+  await Bun.sleep(4_000);
+  const afterWaitCrash = await thread(contactId);
+  expect(aiTexts(afterWaitCrash).at(-1).delivery === "in_doubt", "the text to be in doubt after the restart");
+  expect(messages.textsTo(PARENT).filter((t) => t === "See you Wednesday!").length === 1, "the parent to get that text exactly once");
+  step(`after restart that text is "${aiTexts(afterWaitCrash).at(-1).delivery}" and was not sent again`);
+
   const conversation = [...standIn.conversations.values()][0] ?? [];
   const calls = conversation.filter((i) => i.type === "function_call").length;
   const outputs = conversation.filter((i) => i.type === "function_call_output").length;
   expect(calls === outputs, "every tool call in OpenAI's conversation to have a result");
   step(`OpenAI's conversation is usable: ${calls} tool calls, ${outputs} results`);
-  step(`texts the parent received, in order: ${texts.length}`);
+  step(`texts the parent received: ${messages.textsTo(PARENT).length}`);
 }
 
 try {
