@@ -1,9 +1,29 @@
+import { Effect, Layer, ManagedRuntime } from "effect";
 import { greetingFor } from "../content/index.ts";
 import { parsePhone, recordLead, type ContactId } from "../conversations/index.ts";
 import { send } from "../imessage/index.ts";
 import { log } from "../log.ts";
+import { LeadQueue, readUpstashConfig, UpstashConfig } from "./queue.ts";
+import { makeLeadWorkerLayer, TextingBot } from "./worker.ts";
+
+export { HandoffError, Lead, LeadLanguage, LeadRecord, LeadRecordFromJson, QueueError } from "./domain.ts";
+export { LeadQueue, readUpstashConfig, UpstashConfig, type UpstashSettings } from "./queue.ts";
+export {
+  drainQueue,
+  handoffRetrySchedule,
+  makeLeadWorkerLayer,
+  pollLoop,
+  processNext,
+  queueRetrySchedule,
+  TextingBot,
+} from "./worker.ts";
 
 const DEFAULT_LANGUAGE = "en";
+
+export type WebsiteHandoffHealth = "ok" | "not_configured" | "failing" | "untested";
+
+let health: WebsiteHandoffHealth = "not_configured";
+let runtime: ManagedRuntime.ManagedRuntime<never, never> | null = null;
 
 export function takeLead(lead: { phone: string; language?: string; id?: string }): {
   contactId: ContactId;
@@ -19,6 +39,62 @@ export function takeLead(lead: { phone: string; language?: string; id?: string }
   return { contactId: taken.contactId, created: taken.created };
 }
 
-export function websiteHandoff(): "not_built" {
-  return "not_built";
+export function startWebsiteHandoff(): void {
+  const settings = readUpstashConfig();
+  if (settings === null) {
+    health = "not_configured";
+    return;
+  }
+  health = "untested";
+  const configLayer = Layer.succeed(UpstashConfig)(settings);
+  const queueLayer = LeadQueue.layer.pipe(Layer.provide(configLayer));
+  const botLayer = TextingBot.layerFromTakeLead(takeLead);
+  const workerLayer = makeLeadWorkerLayer({
+    onHealthy: () => {
+      health = "ok";
+    },
+    onError: () => {
+      health = "failing";
+    },
+  }).pipe(Layer.provide(Layer.merge(queueLayer, botLayer)));
+
+  const managed = ManagedRuntime.make(workerLayer);
+  runtime = managed;
+  void managed.runPromise(Effect.void).catch(() => {
+    if (runtime === managed) health = "failing";
+  });
+}
+
+export async function stopWebsiteHandoff(): Promise<void> {
+  const current = runtime;
+  runtime = null;
+  if (current !== null) await current.dispose();
+}
+
+export function websiteHandoff(): WebsiteHandoffHealth {
+  return health;
+}
+
+export async function probeWebsiteHandoff(): Promise<{
+  health: "ok" | "not_configured" | "failing";
+  detail: string | null;
+}> {
+  const settings = readUpstashConfig();
+  if (settings === null) {
+    return { health: "not_configured", detail: "missing Upstash Redis URL or token" };
+  }
+  const queueLayer = LeadQueue.layer.pipe(Layer.provide(Layer.succeed(UpstashConfig)(settings)));
+  const outcome = await Effect.runPromise(
+    Effect.gen(function* () {
+      const queue = yield* LeadQueue;
+      yield* queue.ping;
+      return { health: "ok" as const, detail: null };
+    }).pipe(
+      Effect.catchTag("QueueError", (error) =>
+        Effect.succeed({ health: "failing" as const, detail: error.message }),
+      ),
+      Effect.provide(queueLayer),
+    ),
+  );
+  return outcome;
 }

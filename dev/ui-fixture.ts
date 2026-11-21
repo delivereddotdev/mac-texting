@@ -33,7 +33,7 @@ const NOT_READY: Health = {
   calendar: "calendar_missing",
   ai: "untested",
   contentIsPlaceholder: true,
-  websiteHandoff: "not_built",
+  websiteHandoff: "not_configured",
   alertDelivery: "not_built",
 };
 
@@ -43,7 +43,7 @@ const READY: Health = {
   calendar: "ok",
   ai: "ok",
   contentIsPlaceholder: false,
-  websiteHandoff: "not_built",
+  websiteHandoff: "ok",
   alertDelivery: "not_built",
 };
 

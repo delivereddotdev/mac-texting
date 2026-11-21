@@ -3,6 +3,7 @@ import { startCalendar, stopCalendar } from "./calendar/index.ts";
 import { loadConfig } from "./config.ts";
 import { markInterruptedSendsInDoubt } from "./conversations/index.ts";
 import { startMessages, stopMessages } from "./imessage/index.ts";
+import { startWebsiteHandoff, stopWebsiteHandoff } from "./leads/index.ts";
 import { log } from "./log.ts";
 import { closeStore, holdOneCopyLock, openStore } from "./store/index.ts";
 import { startWeb } from "./web/index.ts";
@@ -18,6 +19,7 @@ export async function startService(): Promise<{ url: URL; stop(): Promise<void> 
   startAgent();
   startMessages();
   startCalendar();
+  startWebsiteHandoff();
   const web = startWeb();
   const dueWork = setInterval(() => void takeDueTurns(), DUE_WORK_EVERY_MS);
   log("service_started", { port: Number(web.url.port), sendsInDoubt });
@@ -26,6 +28,7 @@ export async function startService(): Promise<{ url: URL; stop(): Promise<void> 
   const stop = () =>
     (stopped ??= (async () => {
       clearInterval(dueWork);
+      await stopWebsiteHandoff();
       await web.stop();
       stopCalendar();
       await stopMessages();

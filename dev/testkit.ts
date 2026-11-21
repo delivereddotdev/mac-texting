@@ -35,6 +35,11 @@ export async function startTestService(world: { openaiKey?: boolean; prepare?(fa
     OPENAI_BASE_URL: openai.url,
     OPENAI_API_KEY: "sk-test",
   });
+  delete process.env.UPSTASH_REDIS_REST_URL;
+  delete process.env.UPSTASH_REDIS_REST_TOKEN;
+  delete process.env.KV_REST_API_URL;
+  delete process.env.KV_REST_API_TOKEN;
+  delete process.env.TEXTING_LEADS_ENV_FILE;
   if (world.openaiKey === false) delete process.env.OPENAI_API_KEY;
 
   let service = await startService();

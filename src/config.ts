@@ -20,6 +20,7 @@ const Environment = z.object({
   TEXTING_PORT: port.default(4317),
   TEXTING_TIMEZONE: timezone.default("America/Chicago"),
   TEXTING_SECRETS_FILE: required.default(join(homedir(), ".secrets")),
+  TEXTING_LEADS_ENV_FILE: required.optional(),
   OPENAI_BASE_URL: z.url().optional(),
 });
 
@@ -31,6 +32,7 @@ export type Config = {
   port: number;
   timezone: string;
   secretsFile: string;
+  leadsEnvFile: string | undefined;
   openaiBaseUrl: string | undefined;
 };
 
@@ -59,6 +61,7 @@ export function loadConfig(): Config {
     port: env.TEXTING_PORT,
     timezone: env.TEXTING_TIMEZONE,
     secretsFile: env.TEXTING_SECRETS_FILE,
+    leadsEnvFile: env.TEXTING_LEADS_ENV_FILE,
     openaiBaseUrl: env.OPENAI_BASE_URL,
   };
   return loaded;

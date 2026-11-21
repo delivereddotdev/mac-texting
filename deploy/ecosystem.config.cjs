@@ -20,6 +20,7 @@ module.exports = {
         TEXTING_CALENDAR_BIN: `${root}/bin/mac-calendar`,
         TEXTING_PORT: "4317",
         TEXTING_TIMEZONE: "America/Chicago",
+        TEXTING_LEADS_ENV_FILE: "/Users/demo/demo-studio/.env.local",
       },
     },
   ],

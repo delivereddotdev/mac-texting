@@ -4,7 +4,7 @@ import { loadConfig } from "./config.ts";
 import { placeholderFiles } from "./content/index.ts";
 import { alertDelivery } from "./conversations/index.ts";
 import { messagesHealth, probeMessagesRead, type MessagesSendHealth } from "./imessage/index.ts";
-import { websiteHandoff } from "./leads/index.ts";
+import { probeWebsiteHandoff } from "./leads/index.ts";
 import { closeStore, openStore, storePath } from "./store/index.ts";
 
 type Line = { name: string; ready: boolean; state: string };
@@ -75,7 +75,12 @@ export async function runCheck(): Promise<boolean> {
     lines.push({ name: "script and facts", ready: false, state: error instanceof Error ? error.message : "unreadable" });
   }
 
-  lines.push({ name: "website handoff", ready: false, state: websiteHandoff().replace("_", " ") });
+  const handoff = await probeWebsiteHandoff();
+  lines.push({
+    name: "website handoff",
+    ready: handoff.health === "ok",
+    state: handoff.health === "ok" ? "ok" : `${handoff.health}${handoff.detail === null ? "" : ` (${handoff.detail})`}`,
+  });
   lines.push({ name: "alert delivery", ready: false, state: alertDelivery().replace("_", " ") });
 
   if (storeOpen) closeStore();

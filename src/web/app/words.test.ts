@@ -8,10 +8,10 @@ test("the not-ready notice leaves out an AI that has not run yet, and keeps a se
     calendar: "ok",
     ai: "untested",
     contentIsPlaceholder: false,
-    websiteHandoff: "not_built",
+    websiteHandoff: "ok",
     alertDelivery: "not_built",
   });
 
   expect(needsWork.map((problem) => problem.title)).toEqual(["Sending not tried yet"]);
-  expect(notBuilt).toHaveLength(2);
+  expect(notBuilt).toHaveLength(1);
 });

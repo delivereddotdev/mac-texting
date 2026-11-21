@@ -20,7 +20,7 @@ import {
   type Thread,
 } from "../conversations/index.ts";
 import { messagesHealth, type MessagesReadHealth, type MessagesSendHealth } from "../imessage/index.ts";
-import { takeLead, websiteHandoff } from "../leads/index.ts";
+import { takeLead, websiteHandoff, type WebsiteHandoffHealth } from "../leads/index.ts";
 import { code, log } from "../log.ts";
 import app from "./app/index.html";
 
@@ -35,7 +35,7 @@ export type State = {
     calendar: CalendarHealth;
     ai: AiHealth;
     contentIsPlaceholder: boolean;
-    websiteHandoff: "not_built";
+    websiteHandoff: WebsiteHandoffHealth;
     alertDelivery: "not_built";
   };
 };

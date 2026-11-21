@@ -80,10 +80,15 @@ const HEALTH_WORDS: { [K in keyof Health]: Partial<Record<string, Problem | "not
     },
   },
   websiteHandoff: {
-    not_built: {
-      title: "Website signups not connected",
-      detail: "New signups don't reach the Mac Mini on their own yet.",
+    not_configured: {
+      title: "Website signups not configured",
+      detail: "Upstash Redis credentials are missing on the Mac Mini.",
     },
+    failing: {
+      title: "Website signups failing",
+      detail: "The Mac Mini cannot reach the website lead queue.",
+    },
+    untested: "not_a_problem",
   },
   alertDelivery: {
     not_built: {
@@ -93,7 +98,7 @@ const HEALTH_WORDS: { [K in keyof Health]: Partial<Record<string, Problem | "not
   },
 };
 
-const NOT_BUILT_YET: (keyof Health)[] = ["websiteHandoff", "alertDelivery"];
+const NOT_BUILT_YET: (keyof Health)[] = ["alertDelivery"];
 
 function problemsWhere(health: Health, keep: (key: keyof Health) => boolean): Problem[] {
   return (Object.keys(HEALTH_WORDS) as (keyof Health)[]).filter(keep).flatMap((key) => {

@@ -590,7 +590,7 @@ describe("Messages", () => {
         calendar: "needs_permission",
         ai: "no_key",
         contentIsPlaceholder: true,
-        websiteHandoff: "not_built",
+        websiteHandoff: "not_configured",
         alertDelivery: "not_built",
       },
     });
