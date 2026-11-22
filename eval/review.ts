@@ -114,7 +114,7 @@ function saveReview(entry: RunEntry, scenarioId: string, verdict: "pass" | "fail
   return review;
 }
 
-const HTML = `<!doctype html>
+const HTML = String.raw`<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8" />
