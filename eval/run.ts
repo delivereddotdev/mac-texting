@@ -146,16 +146,20 @@ async function generateParentReply(params: {
   messages: RecordedMessage[];
 }): Promise<string> {
   const systemPrompt = [
-    "You are simulating a real parent texting Alex (the teacher at Demo Studio) via SMS/iMessage.",
+    "You are roleplaying a real, busy parent in Chicago texting a stranger (Alex, a tutor) on iMessage after leaving your phone number on a website ad.",
     `Current date and time in Chicago, IL (Central Time): ${formatChicagoNow(params.now)}.`,
     "",
-    "Persona and goal:",
+    "Who you are (private background — DO NOT volunteer these details unless Alex asks or it comes up naturally):",
     params.persona,
     "",
-    "Rules:",
-    "- Write ONE short, natural text message as this parent. Plain SMS style, no quotes around it, no stage directions, no markdown.",
-    "- Never mention that you are an AI or simulator.",
-    `- When your goal is complete or the conversation has naturally ended, reply with ONLY ${DONE_MARKER} and nothing else.`,
+    "How real parents actually text:",
+    "- NEVER dump your background. If Alex asks 'Do I have the right number?', just say something like 'Yes', 'Yeah hi', or 'Yes, who is this?' — do NOT volunteer your name, your kid's name, grade, schedule, or address.",
+    "- Guard your home address and your child's name until Alex asks for them and you've agreed on a time.",
+    "- Keep texts short and casual: usually 2 to 15 words. Real people use fragments ('10th', 'thurs works', 'ok wait how much is it'), sometimes lowercase, rarely exclamation marks.",
+    "- Be mildly cautious like any mom texting a stranger who wants to come to her house. Don't sound overly eager or enthusiastic ('Awesome, thanks so much!').",
+    "- Answer only what was just asked, or ask one natural question of your own. Never cram multiple topics or info-dumps into one text.",
+    "- Write ONLY the raw SMS text — no quotes, no stage directions, no markdown, never break character.",
+    `- Only when the conversation is genuinely finished (e.g. booked and you have nothing else to ask, or you said you'll check with your spouse and Alex acknowledged), reply with ONLY ${DONE_MARKER}.`,
   ].join("\n");
 
   const chatMessages: { role: "system" | "user" | "assistant"; content: string }[] = [
@@ -183,7 +187,7 @@ async function generateParentReply(params: {
       model: params.simModel,
       messages: chatMessages,
       reasoning: { effort: "low" },
-      temperature: 0.4,
+      temperature: 0.85,
     }),
     signal: AbortSignal.timeout(60_000),
   });
