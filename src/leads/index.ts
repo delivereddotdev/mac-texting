@@ -8,6 +8,7 @@ import { makeLeadWorkerLayer, TextingBot } from "./worker.ts";
 
 export { HandoffError, Lead, LeadLanguage, LeadRecord, LeadRecordFromJson, QueueError } from "./domain.ts";
 export { LeadQueue, readUpstashConfig, UpstashConfig, type UpstashSettings } from "./queue.ts";
+export { CAPACITY_PER_MONTH, readOpenSlots, type OpenSlotsResult } from "./slots.ts";
 export {
   drainQueue,
   handoffRetrySchedule,

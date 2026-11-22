@@ -23,6 +23,7 @@ export { CONTACT_FIELDS } from "./fields.ts";
 export { parsePhone } from "./phone.ts";
 export {
   handBack,
+  handOffToOperator,
   recordLead,
   recordOwnAccountText,
   recordParentText,

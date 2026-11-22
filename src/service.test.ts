@@ -81,7 +81,7 @@ describe("AI turns", () => {
     const contactId = await app.addLead(PARENT);
     await app.waitForTexts(PARENT, 1);
     app.openai.planTurn([
-      { call: "update_contact", args: { parentName: "Dana", childName: "Leo", childGrade: "3rd", notes: null } },
+      { call: "update_contact", args: { parentName: "Dana", childName: "Leo", childGrade: "3rd", homeAddress: null, notes: null } },
       { call: "send_message", args: { text: "Hi Dana! Tuesday at 4pm works." } },
     ]);
 
@@ -261,7 +261,7 @@ describe("AI turns", () => {
     const contactId = await app.addLead(PARENT);
     await app.waitForTexts(PARENT, 1);
     app.openai.planTurn([
-      { call: "update_contact", args: { parentName: "Dana", childName: null, childGrade: null, notes: null } },
+      { call: "update_contact", args: { parentName: "Dana", childName: null, childGrade: null, homeAddress: null, notes: null } },
       { fail: 400 },
     ]);
     app.openai.planTurn([{ fail: 400 }]);
@@ -589,6 +589,7 @@ describe("Messages", () => {
         { key: "parentName", label: "Parent's name" },
         { key: "childName", label: "Child's name" },
         { key: "childGrade", label: "Child's grade" },
+        { key: "homeAddress", label: "Home address" },
         { key: "notes", label: "Notes" },
       ],
       health: {

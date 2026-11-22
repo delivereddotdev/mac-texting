@@ -84,6 +84,15 @@ export function takeOver(contactId: number): Thread | null {
   return getThread(contactId);
 }
 
+export function handOffToOperator(contactId: ContactId, reason: string): void {
+  inTransaction(() => {
+    const contact = contactRow(contactId);
+    if (contact === null) return;
+    db().run("UPDATE contacts SET held_by_operator = 1, turn_due_at = NULL, turn_tries = 0 WHERE id = ?", [contactId]);
+    addEvent(contact.id, "ai_handed_off", `AI paused and handed off to Alex: ${reason}`);
+  });
+}
+
 export function handBack(contactId: number): Thread | null {
   inTransaction(() => {
     const contact = contactRow(contactId);

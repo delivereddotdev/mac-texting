@@ -2,6 +2,7 @@ export const CONTACT_FIELDS = [
   { key: "parentName", label: "Parent's name" },
   { key: "childName", label: "Child's name" },
   { key: "childGrade", label: "Child's grade" },
+  { key: "homeAddress", label: "Home address" },
   { key: "notes", label: "Notes" },
 ] as const satisfies readonly { key: string; label: string }[];
 

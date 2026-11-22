@@ -12,6 +12,7 @@ import {
   beginAiText,
   calendarEventIsFromThread,
   CONTACT_FIELDS,
+  handOffToOperator,
   MAX_TEXTS_PER_TURN,
   recordAlert,
   recordCalendarEventChanged,
@@ -21,6 +22,7 @@ import {
   type Delivery,
 } from "../conversations/index.ts";
 import { send } from "../imessage/index.ts";
+import { readOpenSlots } from "../leads/index.ts";
 import { code, log } from "../log.ts";
 import { localIsoWithOffset, readableLocalTime } from "./time.ts";
 import { appendConversationItems, toolCallFinished, toolCallStarted } from "./turns.ts";
@@ -167,6 +169,16 @@ export function turnTools(turn: Turn): Tool[] {
       }),
     }),
     tool({
+      name: "check_open_slots",
+      description: "Check remaining monthly student spots from live records.",
+      parameters: z.object({ month: optional("Month as YYYY-MM, or null for all listed months.") }),
+      execute: recorded(turn, "check_open_slots", async ({ month }: { month: string | null }) => {
+        const result = await readOpenSlots(month);
+        if (!result.ok) return "Unavailable: could not check open slots right now.";
+        return JSON.stringify(result);
+      }),
+    }),
+    tool({
       name: "update_contact",
       description: "Save what you learned about the family.",
       parameters: contactFieldParameters,
@@ -182,6 +194,15 @@ export function turnTools(turn: Turn): Tool[] {
       execute: recorded(turn, "alert_operator", async ({ reason }: { reason: string }) => {
         recordAlert(turn.contactId, reason);
         return "Recorded for Alex.";
+      }),
+    }),
+    tool({
+      name: "hand_off_to_operator",
+      description: "Silently pause automated replies and hand this thread to Alex in manual mode.",
+      parameters: z.object({ reason: z.string().min(1).describe("Why you handed this thread to Alex, in English.") }),
+      execute: recorded(turn, "hand_off_to_operator", async ({ reason }: { reason: string }) => {
+        handOffToOperator(turn.contactId, reason);
+        return "Handed off to Alex. This thread is now in manual mode. Do not send any message; answer DONE.";
       }),
     }),
   ];

@@ -10,6 +10,7 @@ export type EventKind =
   | "handed_back"
   | "reply_mode_changed"
   | "ai_alerted_operator"
+  | "ai_handed_off"
   | "contact_updated"
   | "calendar_event_created"
   | "calendar_event_updated"
