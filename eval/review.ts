@@ -703,36 +703,40 @@ function renderDetail() {
     return;
   }
   const rev = state.report.reviews?.[s.id] || { verdict: null, comment: "" };
-  const checksHtml = s.checks
-    .map(
-      (c) =>
-        '<span class="check-pill ' +
-        (c.passed ? "pass" : "fail") +
-        '" title="' +
-        esc(c.detail) +
-        '">' +
-        (c.passed ? "✓ " : "✗ ") +
-        esc(c.name) +
-        ": " +
-        esc(c.detail) +
-        "</span>",
-    )
-    .join("");
+  const failedChecks = s.checks.filter((c) => !c.passed);
+  const checksCardHtml =
+    failedChecks.length === 0
+      ? ""
+      : '<section class="card"><div class="section-label">Failed automated checks</div><div class="checks-grid">' +
+        failedChecks
+          .map(
+            (c) =>
+              '<span class="check-pill fail" title="' +
+              esc(c.detail) +
+              '">✗ ' +
+              esc(c.name) +
+              ": " +
+              esc(c.detail) +
+              "</span>",
+          )
+          .join("") +
+        "</div></section>";
 
   const fieldsEntries = Object.entries(s.fields || {});
-  const fieldsHtml =
+  const fieldsCardHtml =
     fieldsEntries.length === 0
-      ? '<span class="muted">None saved</span>'
-      : '<div class="kv-list">' +
+      ? ""
+      : '<div class="card"><div class="section-label">Saved contact fields</div><div class="kv-list">' +
         fieldsEntries
           .map(([k, v]) => '<div class="kv-row"><span class="kv-key">' + esc(k) + "</span><span>" + esc(v) + "</span></div>")
           .join("") +
-        "</div>";
+        "</div></div>";
 
-  const calHtml =
+  const calCardHtml =
     s.calendarEvents.length === 0
-      ? '<span class="muted">No calendar events</span>'
-      : s.calendarEvents
+      ? ""
+      : '<div class="card"><div class="section-label">Calendar events (Central Time)</div>' +
+        s.calendarEvents
           .map((ev) => {
             const cls = ev.seeded ? "seeded" : "booked";
             const tag = ev.seeded ? "busy" : "BOOKED";
@@ -749,11 +753,15 @@ function renderDetail() {
               esc(fmtTime(ev.start)) +
               " → " +
               esc(fmtTime(ev.end)) +
-              (ev.notes ? "<br><span class=\"muted\">" + esc(ev.notes) + "</span>" : "") +
+              (ev.notes ? '<br><span class="muted">' + esc(ev.notes) + "</span>" : "") +
               "</div>"
             );
           })
-          .join("");
+          .join("") +
+        "</div>";
+
+  const factsSectionHtml =
+    fieldsCardHtml || calCardHtml ? '<section class="facts-grid">' + fieldsCardHtml + calCardHtml + "</section>" : "";
 
   const timelineHtml = buildTimeline(s)
     .map((item) => {
@@ -860,20 +868,11 @@ function renderDetail() {
     "</textarea>" +
     "</div>" +
     "</section>" +
-    '<section class="card"><div class="section-label">Automated checks</div><div class="checks-grid">' +
-    checksHtml +
-    "</div></section>" +
-    '<section class="facts-grid">' +
-    '<div class="card"><div class="section-label">Saved contact fields</div>' +
-    fieldsHtml +
-    "</div>" +
-    '<div class="card"><div class="section-label">Calendar events (Central Time)</div>' +
-    calHtml +
-    "</div>" +
-    "</section>" +
+    checksCardHtml +
     '<section class="card"><div class="section-label">Conversation transcript</div><div class="timeline">' +
     timelineHtml +
-    "</div></section>";
+    "</div></section>" +
+    factsSectionHtml;
 
   document.getElementById("passBtn").onclick = () => persistReview(s.id, "pass", document.getElementById("commentInput").value);
   document.getElementById("failBtn").onclick = () => persistReview(s.id, "fail", document.getElementById("commentInput").value);
