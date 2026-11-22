@@ -12,7 +12,9 @@ const PARENT = "+14695550134";
 const STRANGER = "+19725550111";
 
 function greeting(language: string): string {
-  return readFileSync(join(REPO_ROOT, `knowledge/greetings/${language}.md`), "utf8").split("\n").slice(1).join("\n").trim();
+  const raw = readFileSync(join(REPO_ROOT, `knowledge/greetings/${language}.md`), "utf8");
+  const [first = "", ...rest] = raw.split("\n");
+  return (first.includes("PLACEHOLDER") ? rest.join("\n") : raw).trim();
 }
 
 let running: TestService | null = null;
@@ -597,7 +599,7 @@ describe("Messages", () => {
         messagesSend: "untested",
         calendar: "needs_permission",
         ai: "no_key",
-        contentIsPlaceholder: true,
+        contentIsPlaceholder: false,
         websiteHandoff: "not_configured",
         alertDelivery: "not_built",
       },
