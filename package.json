@@ -9,7 +9,9 @@
     "build": "bun deploy/build.ts",
     "deploy": "bun deploy/deploy.ts",
     "setup-mini": "bun deploy/setup.ts",
-    "check-mini": "bun deploy/check.ts"
+    "check-mini": "bun deploy/check.ts",
+    "eval": "bun eval/run.ts",
+    "eval:review": "bun eval/review.ts"
   },
   "dependencies": {
     "@effect/platform-bun": "^4.1.5",
