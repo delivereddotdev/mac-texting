@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 release="$1"
-root="$HOME/mac-texting"
+root="$HOME/.local/share/mac-texting"
 incoming="$root/incoming/$release"
 pm2="$HOME/.local/bin/pm2"
 

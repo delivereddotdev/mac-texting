@@ -1,4 +1,4 @@
-const root = "/Users/demo/mac-texting";
+const root = "/Users/demo/.local/share/mac-texting";
 
 module.exports = {
   apps: [
