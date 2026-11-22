@@ -3,4 +3,5 @@ decisions.tsv
 node_modules/
 data/
 dist/
+eval/runs/
 .env*
