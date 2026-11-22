@@ -23,7 +23,7 @@ import {
 import { send } from "../imessage/index.ts";
 import { code, log } from "../log.ts";
 import { localIsoWithOffset, readableLocalTime } from "./time.ts";
-import { toolCallFinished, toolCallStarted } from "./turns.ts";
+import { appendConversationItems, toolCallFinished, toolCallStarted } from "./turns.ts";
 
 type Turn = { contactId: ContactId; turnId: number };
 
@@ -54,6 +54,15 @@ function recorded<Args>(turn: Turn, name: string, work: (args: Args, callId: str
       output = "Failed: something went wrong on our side.";
     }
     toolCallFinished(callId, output);
+    appendConversationItems(turn.contactId, [
+      {
+        type: "function_call_result",
+        name,
+        callId,
+        status: "completed",
+        output: { type: "text", text: output },
+      },
+    ]);
     return output;
   };
 }

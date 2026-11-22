@@ -105,7 +105,9 @@ describe("AI turns", () => {
       ["user", "My son Leo is in 3rd grade."],
     ]);
     expect(firstRequest.instructions).not.toContain("PLACEHOLDER");
-    expect(app.openai.requests.filter((r) => r.input.some((i) => i.type === "message"))).toHaveLength(1);
+    expect(firstRequest.model).toBe("google/gemini-4-neon");
+    expect(firstRequest.reasoning).toEqual({ effort: "high" });
+    expect(app.openai.requests.filter((r) => r.input.at(-1)?.type === "message")).toHaveLength(1);
   });
 
   test("Alex typing in an auto thread takes it over, and handing back answers the parent's latest text", async () => {
@@ -242,14 +244,14 @@ describe("AI turns", () => {
     await settle(2_000);
 
     expect(app.messages.textsTo(PARENT)).toEqual([greeting("en"), "First answer."]);
-    const conversation = [...app.openai.conversations.values()][0]!;
-    const call = conversation.find((item) => item.type === "function_call")!;
-    expect(conversation.find((item) => item.type === "function_call_output" && item.call_id === call.call_id)?.output).toBe("Sent.");
 
     app.messages.parentTexts(PARENT, "Thanks!");
     await app.waitForThread(contactId, "new parent text stored", (t) => messagesOf(t).length === 4);
     app.advanceClock(6);
     await app.waitForTexts(PARENT, 3);
+    const nextHistory = app.openai.requests.at(-1)!.input;
+    const call = nextHistory.find((item) => item.type === "function_call")!;
+    expect(nextHistory.find((item) => item.type === "function_call_output" && item.call_id === call.call_id)?.output).toBe("Sent.");
     expect(eventsOf(await app.thread(contactId))).not.toContain("turn_failed");
   });
 
@@ -376,7 +378,10 @@ describe("AI turns", () => {
     expect(thread.timeline.find((i: any) => i.event === "calendar_event_created").text).toBe(
       "AI added “Free lesson: Leo” to the calendar for Tue, Nov 24, 2026 at 4:00 PM.",
     );
-    const outputs = app.openai.requests.flatMap((r) => r.input.filter((i) => i.type === "function_call_output").map((i) => i.output));
+    const outputs = app.openai.requests
+      .at(-1)!
+      .input.filter((i) => i.type === "function_call_output")
+      .map((i) => i.output);
     expect(JSON.parse(outputs[0]!).events).toEqual([
       { bookedByYou: false, start: "2026-11-24T15:00:00-06:00", end: "2026-11-24T16:00:00-06:00", allDay: false, busy: true },
       {
@@ -494,7 +499,9 @@ describe("Messages", () => {
     ]);
     expect(app.messages.sendsTo(PARENT).map((s) => s.service)).toEqual(["iMessage", "iMessage", "SMS"]);
     expect(failureOf("Tuesday at 4pm works.")).toBe("messages_error_4");
-    const conversation = await until("the AI to hear back", () => [...app.openai.conversations.values()][0]?.find((item) => item.type === "function_call_output") ?? null);
+    const conversation = await until("the AI to hear back", () =>
+      app.openai.requests.flatMap((r) => r.input).find((item) => item.type === "function_call_output") ?? null,
+    );
     expect(conversation.output).toBe("Not sent: Messages could not send it.");
     expect((await app.get("/api/state")).body.health.messagesSend).toBe("failing");
     expect(thread.contact.heldByOperator).toBe(false);
@@ -544,7 +551,7 @@ describe("Messages", () => {
 
     expect(app.messages.read().rows.filter((r) => !r.is_from_me).map((r) => r.text)).toHaveLength(3);
     expect(messagesOf(await app.thread(contactId)).map((m) => m.author)).toEqual(["auto", "parent", "ai"]);
-    expect(app.openai.requests.filter((r) => r.input.some((i) => i.type === "message"))).toHaveLength(1);
+    expect(app.openai.requests.filter((r) => r.input.at(-1)?.type === "message")).toHaveLength(1);
   });
 
   test("Alex typing the same words as an old unconfirmed send is still Alex, and takes over the thread", async () => {

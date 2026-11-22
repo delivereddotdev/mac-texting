@@ -32,15 +32,15 @@ export async function startTestService(world: { openaiKey?: boolean; prepare?(fa
     FAKE_IMSG_DB: messages.file,
     FAKE_CALENDAR_DB: calendar.file,
     FAKE_IMSG_BLOCKED_MS: "300",
-    OPENAI_BASE_URL: openai.url,
-    OPENAI_API_KEY: "sk-test",
+    OPENROUTER_BASE_URL: openai.url,
+    OPENROUTER_API_KEY: "sk-test",
   });
   delete process.env.UPSTASH_REDIS_REST_URL;
   delete process.env.UPSTASH_REDIS_REST_TOKEN;
   delete process.env.KV_REST_API_URL;
   delete process.env.KV_REST_API_TOKEN;
   delete process.env.TEXTING_LEADS_ENV_FILE;
-  if (world.openaiKey === false) delete process.env.OPENAI_API_KEY;
+  if (world.openaiKey === false) delete process.env.OPENROUTER_API_KEY;
 
   let service = await startService();
 

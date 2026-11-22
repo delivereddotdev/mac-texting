@@ -1,4 +1,14 @@
-import { Agent, MaxTurnsExceededError, OpenAIResponsesModel, run } from "@openai/agents";
+import {
+  Agent,
+  MaxTurnsExceededError,
+  OpenAIResponsesModel,
+  run,
+  type AgentInputItem,
+  type Model,
+  type ModelRequest,
+  type ModelResponse,
+  type ModelSettings as SdkModelSettings,
+} from "@openai/agents";
 import { APIError } from "openai";
 import { isoAfterSeconds } from "../clock.ts";
 import { modelSettings } from "../content/index.ts";
@@ -12,17 +22,18 @@ import {
   markShownToAi,
   messagesNotShownToAi,
   retryTurnAt,
-  saveConversationId,
   turnTexted,
   type ContactId,
 } from "../conversations/index.ts";
 import { code, log } from "../log.ts";
 import { turnInput, turnInstructions } from "./input.ts";
-import { connectOpenAI, openai } from "./openai.ts";
+import { connectOpenRouter, openrouter, openrouterCredentials } from "./openrouter.ts";
 import { repairConversation } from "./repair.ts";
 import { turnTools } from "./tools.ts";
 import {
+  appendConversationItems,
   beginTurn,
+  conversationItems,
   endTurn,
   latestTurnVerdict,
   markRepaired,
@@ -34,9 +45,12 @@ import {
 
 export type AiHealth = "ok" | "no_key" | "failing" | "untested";
 
+type ReasoningEffort = NonNullable<SdkModelSettings["reasoning"]>["effort"];
+
 const MAX_MODEL_REQUESTS_PER_TURN = 10;
 const RETRY_AFTER_SECONDS = [30, 120];
 const MAX_TRIES = RETRY_AFTER_SECONDS.length + 1;
+const CHECK_TIMEOUT_MS = 10_000;
 
 class TurnFailure extends Error {
   readonly code: string;
@@ -47,23 +61,30 @@ class TurnFailure extends Error {
 }
 
 export function startAgent(): void {
-  connectOpenAI();
+  connectOpenRouter();
 }
 
 export function aiHealth(): AiHealth {
-  if (openai() === null) return "no_key";
+  if (openrouter() === null) return "no_key";
   const verdict = latestTurnVerdict();
   if (verdict === null) return "untested";
   return verdict === "done" ? "ok" : "failing";
 }
 
-export async function checkOpenAI(): Promise<{ health: AiHealth; model: string; detail: string | null }> {
-  connectOpenAI();
-  const client = openai();
+export async function checkOpenRouter(): Promise<{ health: AiHealth; model: string; detail: string | null }> {
+  connectOpenRouter();
+  const creds = openrouterCredentials();
   const { model } = modelSettings();
-  if (client === null) return { health: "no_key", model, detail: null };
+  if (creds === null) return { health: "no_key", model, detail: null };
   try {
-    await client.models.retrieve(model);
+    const headers = { authorization: `Bearer ${creds.apiKey}` };
+    const auth = await fetch(`${creds.baseUrl}/key`, { headers, signal: AbortSignal.timeout(CHECK_TIMEOUT_MS) });
+    if (!auth.ok) return { health: "failing", model, detail: `key_${auth.status}` };
+    const modelReply = await fetch(`${creds.baseUrl}/model/${model}`, {
+      headers,
+      signal: AbortSignal.timeout(CHECK_TIMEOUT_MS),
+    });
+    if (!modelReply.ok) return { health: "failing", model, detail: `model_${modelReply.status}` };
     return { health: "ok", model, detail: null };
   } catch (error) {
     return { health: "failing", model, detail: failureCode(error) };
@@ -97,6 +118,27 @@ export function turnInFlight(): Promise<void> {
   return working ?? Promise.resolve();
 }
 
+function recordingModel(contactId: ContactId, base: Model, initialInput: AgentInputItem[]): Model {
+  let inputPersisted = false;
+  return {
+    supportsPromptModelSelection: base.supportsPromptModelSelection,
+    async getResponse(request: ModelRequest): Promise<ModelResponse> {
+      const response = await base.getResponse(request);
+      if (!inputPersisted) {
+        appendConversationItems(contactId, [...initialInput, ...response.output]);
+        inputPersisted = true;
+      } else {
+        appendConversationItems(contactId, [...response.output]);
+      }
+      return response;
+    },
+    getStreamedResponse(request: ModelRequest) {
+      return base.getStreamedResponse(request);
+    },
+    getRetryAdvice: base.getRetryAdvice?.bind(base),
+  };
+}
+
 async function takeTurn(contactId: ContactId): Promise<void> {
   const view = aiView(contactId);
   if (view === null || !view.dueNow) return;
@@ -106,17 +148,16 @@ async function takeTurn(contactId: ContactId): Promise<void> {
   }
   const turnId = beginTurn(contactId, view.shownThrough);
   try {
-    const client = openai();
+    const client = openrouter();
     if (client === null) throw new TurnFailure("no_key");
     const { instructions, settings, contentHash } = turnInstructions();
     noteTurnContent(turnId, contentHash);
-    const conversationId = view.conversationId ?? (await startConversation(contactId));
 
     const unsettled = unsettledTurns(contactId, turnId);
     let alreadyTexted = false;
     let interrupted = false;
     if (unsettled.length > 0) {
-      const repair = await repairConversation(client, conversationId, unsettled);
+      const repair = repairConversation(contactId, unsettled);
       for (const turn of unsettled) {
         if (repair.inputStored.has(turn.id)) {
           markShownToAi(contactId, turn.input_through);
@@ -140,16 +181,6 @@ async function takeTurn(contactId: ContactId): Promise<void> {
 
     const through = Math.max(shownThrough, ...messages.map((message) => message.id));
     noteTurnInput(turnId, shownThrough, through);
-    const agent = new Agent({
-      name: "mac-texting",
-      instructions,
-      model: new OpenAIResponsesModel(client, settings.model),
-      modelSettings: {
-        reasoning: { effort: settings.reasoningEffort as "medium" },
-        parallelToolCalls: false,
-      },
-      tools: turnTools({ contactId, turnId }),
-    });
     const input = turnInput({
       turnId,
       messages,
@@ -158,7 +189,20 @@ async function takeTurn(contactId: ContactId): Promise<void> {
       handedBack,
       interrupted,
     });
-    const result = await run(agent, input, { conversationId, maxTurns: MAX_MODEL_REQUESTS_PER_TURN });
+    const history = conversationItems(contactId);
+    const model = recordingModel(contactId, new OpenAIResponsesModel(client, settings.model), input);
+    const agent = new Agent({
+      name: "mac-texting",
+      instructions,
+      model,
+      modelSettings: {
+        reasoning: { effort: settings.reasoningEffort as ReasoningEffort },
+        parallelToolCalls: false,
+        store: false,
+      },
+      tools: turnTools({ contactId, turnId }),
+    });
+    const result = await run(agent, [...history, ...input], { maxTurns: MAX_MODEL_REQUESTS_PER_TURN });
     markShownToAi(contactId, through);
     endTurn(turnId, "done", null, {
       finalOutput: result.finalOutput ?? null,
@@ -189,17 +233,9 @@ async function takeTurn(contactId: ContactId): Promise<void> {
   }
 }
 
-async function startConversation(contactId: ContactId): Promise<string> {
-  const client = openai();
-  if (client === null) throw new TurnFailure("no_key");
-  const conversation = await client.conversations.create({ metadata: { contact: String(contactId) } });
-  saveConversationId(contactId, conversation.id);
-  return conversation.id;
-}
-
 function failureCode(error: unknown): string {
   if (error instanceof TurnFailure) return error.code;
-  if (error instanceof APIError) return `openai_${error.status ?? "connection"}`;
+  if (error instanceof APIError) return `openrouter_${error.status ?? "connection"}`;
   if (error instanceof MaxTurnsExceededError) return "max_requests";
   return error instanceof Error ? error.name : "unknown";
 }

@@ -17,11 +17,11 @@ echo "pm2 $(${PM2} --version)"
 mkdir -p ${ROOT}/bin ${ROOT}/data ${ROOT}/releases
 chmod 700 ${ROOT}/data
 echo "install folder ${ROOT}"
-if test -f ~/.secrets && grep -q '^OPENAI_API_KEY=' ~/.secrets; then
+if test -f ~/.secrets && grep -q '^OPENROUTER_API_KEY=' ~/.secrets; then
   chmod 600 ~/.secrets
-  echo "~/.secrets holds OPENAI_API_KEY"
+  echo "~/.secrets holds OPENROUTER_API_KEY"
 else
-  echo "~/.secrets has no OPENAI_API_KEY line yet. The service runs without AI until it does."
+  echo "~/.secrets has no OPENROUTER_API_KEY line yet. The service runs without AI until it does."
 fi`);
 
 const plistText = await Bun.file(LAUNCH_AGENT_SOURCE).text();

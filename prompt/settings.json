@@ -1,4 +1,4 @@
 {
-  "model": "gpt-6.2-sol",
-  "reasoningEffort": "medium"
+  "model": "google/gemini-4-neon",
+  "reasoningEffort": "high"
 }

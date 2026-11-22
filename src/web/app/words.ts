@@ -69,7 +69,7 @@ const HEALTH_WORDS: { [K in keyof Health]: Partial<Record<string, Problem | "not
     down: { title: "Calendar not working", detail: "The calendar helper on the Mac Mini stopped working." },
   },
   ai: {
-    no_key: { title: "AI has no key", detail: "The OpenAI key is missing on the Mac Mini." },
+    no_key: { title: "AI has no key", detail: "The OpenRouter key is missing on the Mac Mini." },
     failing: { title: "AI failing", detail: "Recent AI replies failed." },
     untested: "not_a_problem",
   },

@@ -1,6 +1,7 @@
+import type { AgentInputItem } from "@openai/agents";
 import { nowIso } from "../clock.ts";
 import type { ContactId } from "../conversations/index.ts";
-import { db } from "../store/index.ts";
+import { db, inTransaction } from "../store/index.ts";
 
 export type TurnOutcome = "running" | "done" | "failed" | "repaired" | "skipped";
 
@@ -81,4 +82,20 @@ export function recordedToolOutput(callId: string): string | null {
     .query<{ output: string | null }, [string]>("SELECT output FROM tool_calls WHERE call_id = ?")
     .get(callId);
   return row?.output ?? null;
+}
+
+export function conversationItems(contactId: ContactId): AgentInputItem[] {
+  return db()
+    .query<{ item: string }, [number]>("SELECT item FROM ai_items WHERE contact_id = ? ORDER BY id")
+    .all(contactId)
+    .map((row) => JSON.parse(row.item) as AgentInputItem);
+}
+
+export function appendConversationItems(contactId: ContactId, items: AgentInputItem[]): void {
+  if (items.length === 0) return;
+  inTransaction(() => {
+    for (const item of items) {
+      db().run("INSERT INTO ai_items (contact_id, item) VALUES (?, ?)", [contactId, JSON.stringify(item)]);
+    }
+  });
 }

@@ -21,7 +21,7 @@ const Environment = z.object({
   TEXTING_TIMEZONE: timezone.default("America/Chicago"),
   TEXTING_SECRETS_FILE: required.default(join(homedir(), ".secrets")),
   TEXTING_LEADS_ENV_FILE: required.optional(),
-  OPENAI_BASE_URL: z.url().optional(),
+  OPENROUTER_BASE_URL: z.url().optional(),
 });
 
 export type Config = {
@@ -33,7 +33,7 @@ export type Config = {
   timezone: string;
   secretsFile: string;
   leadsEnvFile: string | undefined;
-  openaiBaseUrl: string | undefined;
+  openrouterBaseUrl: string;
 };
 
 let loaded: Config | null = null;
@@ -62,7 +62,7 @@ export function loadConfig(): Config {
     timezone: env.TEXTING_TIMEZONE,
     secretsFile: env.TEXTING_SECRETS_FILE,
     leadsEnvFile: env.TEXTING_LEADS_ENV_FILE,
-    openaiBaseUrl: env.OPENAI_BASE_URL,
+    openrouterBaseUrl: (env.OPENROUTER_BASE_URL ?? "https://openrouter.ai/api/v1").replace(/\/+$/, ""),
   };
   return loaded;
 }

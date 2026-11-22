@@ -11,7 +11,7 @@ import { until } from "./until.ts";
 const REPO = resolve(import.meta.dir, "..");
 const PARENT = "+14695550134";
 const GREEN_PARENT = "+14695550177";
-const realOpenAI = process.argv.includes("--real-openai");
+const realOpenAI = process.argv.includes("--real-openrouter") || process.argv.includes("--real-openai");
 
 const dir = mkdtempSync(join(tmpdir(), "demo-walkthrough-"));
 const messages = new FakeMessages(join(dir, "messages.jsonl"));
@@ -21,8 +21,8 @@ const port = 4400 + Math.floor(Math.random() * 500);
 const base = `http://127.0.0.1:${port}`;
 const serviceLog = join(dir, "service.log");
 
-if (realOpenAI && !process.env.OPENAI_API_KEY) {
-  console.error("--real-openai needs OPENAI_API_KEY in the environment of this command.");
+if (realOpenAI && !process.env.OPENROUTER_API_KEY) {
+  console.error("--real-openrouter needs OPENROUTER_API_KEY in the environment of this command.");
   process.exit(2);
 }
 
@@ -38,8 +38,8 @@ const env: Record<string, string> = {
   FAKE_IMSG_DB: messages.file,
   FAKE_CALENDAR_DB: calendar.file,
   ...(standIn === null
-    ? { OPENAI_API_KEY: process.env.OPENAI_API_KEY ?? "" }
-    : { OPENAI_API_KEY: "sk-stand-in", OPENAI_BASE_URL: standIn.url }),
+    ? { OPENROUTER_API_KEY: process.env.OPENROUTER_API_KEY ?? "" }
+    : { OPENROUTER_API_KEY: "sk-stand-in", OPENROUTER_BASE_URL: standIn.url }),
 };
 
 let service: Subprocess | null = null;
@@ -206,11 +206,11 @@ async function main(): Promise<void> {
   expect(aiTexts(await thread(greenId)).at(-1).delivery === "in_doubt", "that text to be in doubt after the restart");
   step(`after restart that text is in doubt and went out ${thursday.join(" then ")}, never a third time`);
 
-  const conversation = [...standIn.conversations.values()][0] ?? [];
+  const conversation = standIn.requests.findLast((r) => r.input.some((i) => i.content?.[0]?.text.includes("Wednesday works.")))?.input ?? [];
   const calls = conversation.filter((i) => i.type === "function_call").length;
   const outputs = conversation.filter((i) => i.type === "function_call_output").length;
-  expect(calls === outputs, "every tool call in OpenAI's conversation to have a result");
-  step(`OpenAI's conversation is usable: ${calls} tool calls, ${outputs} results`);
+  expect(calls === outputs && calls > 0, "every tool call in the conversation to have a result");
+  step(`conversation history is usable: ${calls} tool calls, ${outputs} results`);
   step(`texts the parent received: ${messages.textsTo(PARENT).length}`);
 }
 

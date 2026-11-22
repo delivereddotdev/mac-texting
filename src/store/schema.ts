@@ -90,4 +90,11 @@ export const SCHEMA = `
     started_at  TEXT NOT NULL,
     finished_at TEXT
   );
+
+  CREATE TABLE IF NOT EXISTS ai_items (
+    id         INTEGER PRIMARY KEY,
+    contact_id INTEGER NOT NULL REFERENCES contacts (id),
+    item       TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS ai_items_by_contact ON ai_items (contact_id, id);
 `;

@@ -1,4 +1,4 @@
-import { checkOpenAI } from "./agent/index.ts";
+import { checkOpenRouter } from "./agent/index.ts";
 import { LESSON_CALENDAR, probeCalendar } from "./calendar/index.ts";
 import { loadConfig } from "./config.ts";
 import { placeholderFiles } from "./content/index.ts";
@@ -54,14 +54,14 @@ export async function runCheck(): Promise<boolean> {
   lines.push({ name: "calendar", ready: calendar === "ok", state: CALENDAR_MEANING[calendar] ?? calendar });
 
   try {
-    const ai = await checkOpenAI();
+    const ai = await checkOpenRouter();
     lines.push({
-      name: "OpenAI",
+      name: "OpenRouter",
       ready: ai.health === "ok",
       state: `${ai.health}${ai.detail === null ? "" : ` (${ai.detail})`}, model ${ai.model}`,
     });
   } catch (error) {
-    lines.push({ name: "OpenAI", ready: false, state: `cannot check: ${error instanceof Error ? error.message : "unknown"}` });
+    lines.push({ name: "OpenRouter", ready: false, state: `cannot check: ${error instanceof Error ? error.message : "unknown"}` });
   }
 
   try {
