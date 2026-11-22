@@ -17,6 +17,8 @@ export function connectOpenRouter(): void {
       : new OpenAI({
           apiKey,
           baseURL: baseUrl,
+          timeout: 60_000,
+          maxRetries: 1,
           defaultHeaders: { "X-Title": "mac-texting" },
         });
 }

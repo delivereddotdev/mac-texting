@@ -215,6 +215,7 @@ type DbTurnState = {
   turnDueAt: string | null;
   heldByOperator: boolean;
   parentMsgCount: number;
+  aiMsgCount: number;
   latestError: string | null;
 };
 
@@ -236,6 +237,11 @@ function readDbTurnState(sqlitePath: string, contactId: number): DbTurnState {
         "SELECT count(*) AS cnt FROM messages WHERE contact_id = ? AND author = 'parent'",
       )
       .get(contactId);
+    const aiRow = db
+      .query<{ cnt: number }, [number]>(
+        "SELECT count(*) AS cnt FROM messages WHERE contact_id = ? AND author = 'ai'",
+      )
+      .get(contactId);
     const failed = turns.filter((t) => t.outcome === "failed");
     return {
       completedCount: turns.filter((t) => t.outcome !== "running").length,
@@ -244,6 +250,7 @@ function readDbTurnState(sqlitePath: string, contactId: number): DbTurnState {
       turnDueAt: contact?.turn_due_at ?? null,
       heldByOperator: contact?.held_by_operator === 1,
       parentMsgCount: parentRow?.cnt ?? 0,
+      aiMsgCount: aiRow?.cnt ?? 0,
       latestError: failed.at(-1)?.error ?? null,
     };
   } finally {
@@ -607,6 +614,11 @@ async function runScenario(
 
       if (afterTurn.heldByOperator) {
         stopReason = "held_by_operator";
+        break;
+      }
+
+      if (afterTurn.aiMsgCount === beforeState.aiMsgCount) {
+        stopReason = "bot_silent";
         break;
       }
     }

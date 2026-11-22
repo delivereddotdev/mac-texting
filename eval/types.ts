@@ -105,7 +105,7 @@ export type ScenarioResult = {
   startedAt: string;
   finishedAt: string;
   durationMs: number;
-  stopReason: "parent_done" | "held_by_operator" | "max_turns" | "error";
+  stopReason: "parent_done" | "held_by_operator" | "bot_silent" | "max_turns" | "error";
   error: string | null;
   heldByOperator: boolean;
   fields: Record<string, string>;
