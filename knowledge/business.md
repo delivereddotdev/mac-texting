@@ -1,4 +1,3 @@
-PLACEHOLDER
 # Sample studio
 
 The studio offers one-on-one programming lessons for high school students. No coding experience is required. A first call lasts 30 minutes and is free.
