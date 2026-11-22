@@ -28,6 +28,7 @@ export async function startTestService(world: { openaiKey?: boolean; prepare?(fa
     TEXTING_CALENDAR_BIN: join(REPO_ROOT, "dev/fake-calendar.ts"),
     TEXTING_PORT: "0",
     TEXTING_TIMEZONE: "America/Chicago",
+    TEXTING_QUIET_SECONDS: "5",
     TEXTING_SECRETS_FILE: join(dir, "no-secrets"),
     FAKE_IMSG_DB: messages.file,
     FAKE_CALENDAR_DB: calendar.file,

@@ -11,6 +11,7 @@ const timezone = z
   .refine((zone) => Intl.supportedValuesOf("timeZone").includes(zone) || zone === "UTC", "is not a known time zone");
 
 const port = z.coerce.number().int().min(0).max(65535);
+const quietSeconds = z.coerce.number().int().min(1).max(600);
 
 const Environment = z.object({
   TEXTING_DATA_DIR: required,
@@ -19,6 +20,7 @@ const Environment = z.object({
   TEXTING_CALENDAR_BIN: required,
   TEXTING_PORT: port.default(4317),
   TEXTING_TIMEZONE: timezone.default("America/Chicago"),
+  TEXTING_QUIET_SECONDS: quietSeconds.default(45),
   TEXTING_SECRETS_FILE: required.default(join(homedir(), ".secrets")),
   TEXTING_LEADS_ENV_FILE: required.optional(),
   OPENROUTER_BASE_URL: z.url().optional(),
@@ -31,6 +33,7 @@ export type Config = {
   calendarBin: string;
   port: number;
   timezone: string;
+  quietSeconds: number;
   secretsFile: string;
   leadsEnvFile: string | undefined;
   openrouterBaseUrl: string;
@@ -60,6 +63,7 @@ export function loadConfig(): Config {
     calendarBin: env.TEXTING_CALENDAR_BIN,
     port: env.TEXTING_PORT,
     timezone: env.TEXTING_TIMEZONE,
+    quietSeconds: env.TEXTING_QUIET_SECONDS,
     secretsFile: env.TEXTING_SECRETS_FILE,
     leadsEnvFile: env.TEXTING_LEADS_ENV_FILE,
     openrouterBaseUrl: (env.OPENROUTER_BASE_URL ?? "https://openrouter.ai/api/v1").replace(/\/+$/, ""),

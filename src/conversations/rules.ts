@@ -1,11 +1,10 @@
 import { isoAfterSeconds, nowIso } from "../clock.ts";
+import { config } from "../config.ts";
 import { db, inTransaction } from "../store/index.ts";
 import { aiMayAct, contactRow, effectiveReplyMode, findContactByPhone, getThread, replyMode } from "./contacts.ts";
 import { addEvent } from "./events.ts";
 import { claimEcho, insertSend, isCopyOfOwnText, isKnownGuid } from "./sends.ts";
 import type { ContactId, IncomingRow, Phone, ReplyMode, SendTicket, Thread } from "./types.ts";
-
-const QUIET_SECONDS = 5;
 
 const MODE_NAMES: Record<ReplyMode, string> = { auto: "Auto", first_only: "First only", off: "Off" };
 
@@ -56,7 +55,7 @@ export function recordParentText(contactId: ContactId, row: IncomingRow): void {
     );
     const contact = contactRow(contactId);
     if (inserted.changes === 0 || contact === null || !aiMayAct(contact)) return;
-    db().run("UPDATE contacts SET turn_due_at = ? WHERE id = ?", [isoAfterSeconds(QUIET_SECONDS), contactId]);
+    db().run("UPDATE contacts SET turn_due_at = ? WHERE id = ?", [isoAfterSeconds(config().quietSeconds), contactId]);
   });
 }
 

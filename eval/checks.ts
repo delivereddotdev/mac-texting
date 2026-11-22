@@ -21,7 +21,7 @@ const MARKDOWN_RE = /(\*\*[^*]+\*\*|__[^_]+__|`[^`]+`|^\s*#{1,6}\s|^\s*[-*]\s.+\
 export type CheckContext = {
   scenario: EvalScenario;
   startedAt: string;
-  stopReason: "parent_done" | "held_by_operator" | "max_turns" | "error";
+  stopReason: "parent_done" | "held_by_operator" | "bot_silent" | "max_turns" | "error";
   error: string | null;
   heldByOperator: boolean;
   fields: Record<string, string>;
