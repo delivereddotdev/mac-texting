@@ -3,7 +3,7 @@ import { config } from "../config.ts";
 import { db, inTransaction } from "../store/index.ts";
 import { aiMayAct, contactRow, effectiveReplyMode, findContactByPhone, getThread, replyMode } from "./contacts.ts";
 import { addEvent } from "./events.ts";
-import { claimEcho, insertSend, isCopyOfOwnText, isKnownGuid } from "./sends.ts";
+import { claimEcho, deliveryOfSend, insertSend, isCopyOfOwnText, isKnownGuid } from "./sends.ts";
 import type { ContactId, IncomingRow, Phone, ReplyMode, SendTicket, Thread } from "./types.ts";
 
 const MODE_NAMES: Record<ReplyMode, string> = { auto: "Auto", first_only: "First only", off: "Off" };
@@ -38,11 +38,53 @@ export function recordLead(lead: {
       addEvent(contactId, "first_message_skipped", "Replies were off, so the first message was not sent.");
       return { contactId, created: true, firstMessage: null };
     }
+    const delaySeconds = config().firstTextDelaySeconds;
+    if (delaySeconds > 0) {
+      db().run("UPDATE contacts SET first_message_due_at = ? WHERE id = ?", [isoAfterSeconds(delaySeconds), contactId]);
+      return { contactId, created: true, firstMessage: null };
+    }
     return {
       contactId,
       created: true,
       firstMessage: insertSend(contact, "auto", `first:${contactId}`, lead.greeting, null),
     };
+  });
+}
+
+export function dueFirstMessages(): { contactId: ContactId; siteLanguage: string }[] {
+  return db()
+    .query<{ id: ContactId; site_language: string }, [string]>(
+      "SELECT id, site_language FROM contacts WHERE first_message_due_at IS NOT NULL AND first_message_due_at <= ? ORDER BY first_message_due_at, id",
+    )
+    .all(nowIso())
+    .map((row) => ({ contactId: row.id, siteLanguage: row.site_language }));
+}
+
+export function beginFirstText(
+  contactId: ContactId,
+  greeting: string,
+): { ticket: SendTicket } | { declined: "already_sent" | "missing" | "operator_holds" | "replies_off" | "already_texted" } {
+  return inTransaction(() => {
+    db().run("UPDATE contacts SET first_message_due_at = NULL WHERE id = ?", [contactId]);
+    if (deliveryOfSend(`first:${contactId}`) !== null) return { declined: "already_sent" };
+    const contact = contactRow(contactId);
+    if (contact === null) return { declined: "missing" };
+    if (contact.held_by_operator === 1) {
+      addEvent(contactId, "first_message_skipped", "Alex took over before the first message went out.");
+      return { declined: "operator_holds" };
+    }
+    if (effectiveReplyMode(contact) === "off") {
+      addEvent(contactId, "first_message_skipped", "Replies were off, so the first message was not sent.");
+      return { declined: "replies_off" };
+    }
+    const existing = db()
+      .query<{ found: number }, [number]>("SELECT 1 AS found FROM messages WHERE contact_id = ? LIMIT 1")
+      .get(contactId);
+    if (existing !== null) {
+      addEvent(contactId, "first_message_skipped", "The thread already had a text before the first message went out.");
+      return { declined: "already_texted" };
+    }
+    return { ticket: insertSend(contact, "auto", `first:${contactId}`, greeting, null) };
   });
 }
 

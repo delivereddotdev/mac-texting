@@ -22,6 +22,8 @@ export { findContactByPhone, getThread, listActiveConversations, listContacts, r
 export { CONTACT_FIELDS } from "./fields.ts";
 export { parsePhone } from "./phone.ts";
 export {
+  beginFirstText,
+  dueFirstMessages,
   handBack,
   handOffToOperator,
   recordLead,

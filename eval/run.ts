@@ -516,6 +516,7 @@ async function runScenario(
       TEXTING_PORT: "0",
       TEXTING_TIMEZONE: "America/Chicago",
       TEXTING_QUIET_SECONDS: "3",
+      TEXTING_FIRST_TEXT_DELAY_SECONDS: "0",
       TEXTING_SECRETS_FILE: join(dir, "no-secrets"),
       FAKE_IMSG_DB: messages.file,
       FAKE_CALENDAR_DB: calendar.file,

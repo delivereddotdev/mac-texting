@@ -1,6 +1,6 @@
 import { Effect, Layer, ManagedRuntime } from "effect";
 import { greetingFor } from "../content/index.ts";
-import { parsePhone, recordLead, type ContactId } from "../conversations/index.ts";
+import { beginFirstText, dueFirstMessages, parsePhone, recordLead, type ContactId } from "../conversations/index.ts";
 import { send } from "../imessage/index.ts";
 import { log } from "../log.ts";
 import { LeadQueue, readUpstashConfig, UpstashConfig } from "./queue.ts";
@@ -25,6 +25,17 @@ export type WebsiteHandoffHealth = "ok" | "not_configured" | "failing" | "untest
 
 let health: WebsiteHandoffHealth = "not_configured";
 let runtime: ManagedRuntime.ManagedRuntime<never, never> | null = null;
+const inFlightFirstMessages = new Set<ContactId>();
+
+export function sendDueFirstMessages(): void {
+  for (const due of dueFirstMessages()) {
+    if (inFlightFirstMessages.has(due.contactId)) continue;
+    inFlightFirstMessages.add(due.contactId);
+    void send(() => beginFirstText(due.contactId, greetingFor(due.siteLanguage).text)).finally(() => {
+      inFlightFirstMessages.delete(due.contactId);
+    });
+  }
+}
 
 export function takeLead(lead: { phone: string; language?: string; id?: string }): {
   contactId: ContactId;

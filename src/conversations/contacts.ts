@@ -26,6 +26,7 @@ export type ContactRow = {
   shown_to_ai_through: number;
   turn_due_at: string | null;
   turn_tries: number;
+  first_message_due_at: string | null;
 };
 
 const DEFAULT_REPLY_MODE: ReplyMode = "first_only";

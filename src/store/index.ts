@@ -11,6 +11,13 @@ export function openStore(): void {
   mkdirSync(dir, { recursive: true });
   database = new Database(join(dir, "app.sqlite"), { create: true, strict: true });
   database.exec(SCHEMA);
+  ensureColumn(database, "contacts", "first_message_due_at", "TEXT");
+}
+
+function ensureColumn(conn: Database, table: string, column: string, definition: string): void {
+  const columns = conn.query<{ name: string }, []>(`PRAGMA table_info(${table})`).all();
+  if (columns.some((c) => c.name === column)) return;
+  conn.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
 }
 
 export function closeStore(): void {

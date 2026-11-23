@@ -21,7 +21,8 @@ export const SCHEMA = `
     openai_conversation_id TEXT,
     shown_to_ai_through    INTEGER NOT NULL DEFAULT 0,
     turn_due_at            TEXT,
-    turn_tries             INTEGER NOT NULL DEFAULT 0
+    turn_tries             INTEGER NOT NULL DEFAULT 0,
+    first_message_due_at   TEXT
   );
 
   CREATE TABLE IF NOT EXISTS messages (
