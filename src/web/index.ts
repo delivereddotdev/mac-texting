@@ -22,6 +22,7 @@ import {
 import { messagesHealth, type MessagesReadHealth, type MessagesSendHealth } from "../imessage/index.ts";
 import { takeLead, websiteHandoff, type WebsiteHandoffHealth } from "../leads/index.ts";
 import { code, log } from "../log.ts";
+import { sendPurchaseEvent } from "../meta/index.ts";
 import app from "./app/index.html";
 
 export type { Author, ContactSummary, Delivery, ReplyMode, Route, Thread, TimelineItem } from "../conversations/index.ts";
@@ -44,10 +45,36 @@ const Mode = z.enum(REPLY_MODES);
 const AppReplyModeBody = z.object({ mode: Mode });
 const ContactReplyModeBody = z.object({ mode: Mode.nullable() });
 const ClosedBody = z.object({ closed: z.boolean() });
+const UtmBody = z.object({
+  source: z.string().max(200).optional(),
+  medium: z.string().max(200).optional(),
+  campaign: z.string().max(200).optional(),
+  term: z.string().max(200).optional(),
+  content: z.string().max(200).optional(),
+});
+const AttributionBody = z.object({
+  eventId: z.string().max(200).optional(),
+  fbp: z.string().max(200).optional(),
+  fbc: z.string().max(200).optional(),
+  fbclid: z.string().max(200).optional(),
+  utm: UtmBody.optional(),
+  landingUrl: z.string().max(512).optional(),
+  clientIp: z.string().max(200).optional(),
+  userAgent: z.string().max(512).optional(),
+});
 const LeadBody = z.object({
   phone: z.string().min(1),
   language: z.string().min(1).max(16).optional(),
   id: z.string().min(1).max(200).optional(),
+  attribution: AttributionBody.optional(),
+});
+const PurchaseBody = z.object({
+  phone: z.string().min(1),
+  value: z.number().positive(),
+  currency: z.string().min(3).max(3).optional(),
+  email: z.string().min(3).max(254).optional(),
+  eventId: z.string().min(1).max(200).optional(),
+  testEventCode: z.string().min(1).max(64).optional(),
 });
 
 export function startWeb(): { url: URL; stop(): Promise<void> } {
@@ -88,6 +115,21 @@ export function startWeb(): { url: URL; stop(): Promise<void> } {
           const body = await parseBody(request, LeadBody);
           const taken = body === null ? null : takeLead(body);
           return taken === null ? badRequest() : Response.json(taken);
+        }),
+      },
+      "/api/meta/purchase": {
+        POST: fromTheApp(async (request) => {
+          const body = await parseBody(request, PurchaseBody);
+          if (body === null) return badRequest();
+          const result = await sendPurchaseEvent(body);
+          if (result.ok) return Response.json(result);
+          const status =
+            result.reason === "invalid_phone" ||
+            result.reason === "invalid_value" ||
+            result.reason === "invalid_currency"
+              ? 400
+              : 503;
+          return Response.json(result, { status });
         }),
       },
       "/api/*": () => notFound(),

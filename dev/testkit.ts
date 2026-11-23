@@ -14,7 +14,13 @@ export type Reply = { status: number; body: any };
 
 export type TestService = Awaited<ReturnType<typeof startTestService>>;
 
-export async function startTestService(world: { openaiKey?: boolean; prepare?(fakes: { messages: FakeMessages; calendar: FakeCalendar }): void } = {}) {
+export async function startTestService(
+  world: {
+    openaiKey?: boolean;
+    meta?: { baseUrl: string; accessToken: string; pixelId?: string };
+    prepare?(fakes: { messages: FakeMessages; calendar: FakeCalendar }): void;
+  } = {},
+) {
   setSystemTime(new Date());
   const dir = mkdtempSync(join(tmpdir(), "demo-test-"));
   const messages = new FakeMessages(join(dir, "messages.jsonl"));
@@ -42,6 +48,14 @@ export async function startTestService(world: { openaiKey?: boolean; prepare?(fa
   delete process.env.KV_REST_API_URL;
   delete process.env.KV_REST_API_TOKEN;
   delete process.env.TEXTING_LEADS_ENV_FILE;
+  delete process.env.META_CAPI_ACCESS_TOKEN;
+  delete process.env.META_CAPI_BASE_URL;
+  delete process.env.META_PIXEL_ID;
+  if (world.meta) {
+    process.env.META_CAPI_BASE_URL = world.meta.baseUrl;
+    process.env.META_CAPI_ACCESS_TOKEN = world.meta.accessToken;
+    if (world.meta.pixelId) process.env.META_PIXEL_ID = world.meta.pixelId;
+  }
   if (world.openaiKey === false) delete process.env.OPENROUTER_API_KEY;
 
   let service = await startService();

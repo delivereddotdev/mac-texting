@@ -26,6 +26,8 @@ const Environment = z.object({
   TEXTING_SECRETS_FILE: required.default(join(homedir(), ".secrets")),
   TEXTING_LEADS_ENV_FILE: required.optional(),
   OPENROUTER_BASE_URL: z.url().optional(),
+  META_CAPI_BASE_URL: z.url().optional(),
+  META_PIXEL_ID: required.optional(),
 });
 
 export type Config = {
@@ -40,6 +42,8 @@ export type Config = {
   secretsFile: string;
   leadsEnvFile: string | undefined;
   openrouterBaseUrl: string;
+  metaCapiBaseUrl: string;
+  metaPixelId: string;
 };
 
 let loaded: Config | null = null;
@@ -71,6 +75,8 @@ export function loadConfig(): Config {
     secretsFile: env.TEXTING_SECRETS_FILE,
     leadsEnvFile: env.TEXTING_LEADS_ENV_FILE,
     openrouterBaseUrl: (env.OPENROUTER_BASE_URL ?? "https://openrouter.ai/api/v1").replace(/\/+$/, ""),
+    metaCapiBaseUrl: (env.META_CAPI_BASE_URL ?? "https://graph.facebook.com/v22.0").replace(/\/+$/, ""),
+    metaPixelId: env.META_PIXEL_ID ?? "123456789",
   };
   return loaded;
 }

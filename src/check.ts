@@ -5,6 +5,7 @@ import { placeholderFiles } from "./content/index.ts";
 import { alertDelivery } from "./conversations/index.ts";
 import { messagesHealth, probeMessagesRead, type MessagesSendHealth } from "./imessage/index.ts";
 import { probeWebsiteHandoff } from "./leads/index.ts";
+import { probeMetaCapi } from "./meta/index.ts";
 import { closeStore, openStore, storePath } from "./store/index.ts";
 
 type Line = { name: string; ready: boolean; state: string };
@@ -80,6 +81,12 @@ export async function runCheck(): Promise<boolean> {
     name: "website handoff",
     ready: handoff.health === "ok",
     state: handoff.health === "ok" ? "ok" : `${handoff.health}${handoff.detail === null ? "" : ` (${handoff.detail})`}`,
+  });
+  const meta = await probeMetaCapi();
+  lines.push({
+    name: "Meta CAPI",
+    ready: meta.health === "ok",
+    state: meta.health === "ok" ? "ok" : `${meta.health}${meta.detail === null ? "" : ` (${meta.detail})`}`,
   });
   lines.push({ name: "alert delivery", ready: false, state: alertDelivery().replace("_", " ") });
 

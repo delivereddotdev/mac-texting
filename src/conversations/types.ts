@@ -27,6 +27,32 @@ export type SendOutcome =
 
 export type IncomingRow = { guid: string; text: string; at: string; hasAttachments: boolean };
 
+export type LeadUtm = {
+  source?: string;
+  medium?: string;
+  campaign?: string;
+  term?: string;
+  content?: string;
+};
+
+export type LeadAttribution = {
+  eventId?: string;
+  fbp?: string;
+  fbc?: string;
+  fbclid?: string;
+  utm?: LeadUtm;
+  landingUrl?: string;
+  clientIp?: string;
+  userAgent?: string;
+};
+
+export type ContactMetaProfile = {
+  contactId: ContactId;
+  phone: Phone;
+  fields: Record<string, string>;
+  attribution: LeadAttribution | null;
+};
+
 export type ContactSummary = {
   id: number;
   phone: string;

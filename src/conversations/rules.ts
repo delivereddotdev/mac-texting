@@ -4,30 +4,39 @@ import { db, inTransaction } from "../store/index.ts";
 import { aiMayAct, contactRow, effectiveReplyMode, findContactByPhone, getThread, replyMode } from "./contacts.ts";
 import { addEvent } from "./events.ts";
 import { claimEcho, deliveryOfSend, insertSend, isCopyOfOwnText, isKnownGuid } from "./sends.ts";
-import type { ContactId, IncomingRow, Phone, ReplyMode, SendTicket, Thread } from "./types.ts";
+import type { ContactId, IncomingRow, LeadAttribution, Phone, ReplyMode, SendTicket, Thread } from "./types.ts";
 
 const MODE_NAMES: Record<ReplyMode, string> = { auto: "Auto", first_only: "First only", off: "Off" };
+
+function serializeAttribution(attribution: LeadAttribution | null | undefined): string | null {
+  if (!attribution) return null;
+  return Object.keys(attribution).length === 0 ? null : JSON.stringify(attribution);
+}
 
 export function recordLead(lead: {
   phone: Phone;
   language: string;
   leadId: string | null;
   greeting: string;
+  attribution?: LeadAttribution | null;
 }): { contactId: ContactId; created: boolean; firstMessage: SendTicket | null } {
+  const attributionJson = serializeAttribution(lead.attribution);
   return inTransaction(() => {
     const existing = findContactByPhone(lead.phone);
     if (existing !== null) {
+      if (attributionJson !== null) {
+        db().run("UPDATE contacts SET attribution = ? WHERE id = ? AND attribution IS NULL", [attributionJson, existing]);
+      }
       addEvent(existing, "lead_repeated", "Signed up on the website again. Nothing was sent.", {
         leadId: lead.leadId,
         language: lead.language,
       });
       return { contactId: existing, created: false, firstMessage: null };
     }
-    const inserted = db().run("INSERT INTO contacts (phone, site_language, created_at) VALUES (?, ?, ?)", [
-      lead.phone,
-      lead.language,
-      nowIso(),
-    ]);
+    const inserted = db().run(
+      "INSERT INTO contacts (phone, site_language, created_at, attribution) VALUES (?, ?, ?, ?)",
+      [lead.phone, lead.language, nowIso(), attributionJson],
+    );
     const contactId = Number(inserted.lastInsertRowid) as ContactId;
     addEvent(contactId, "lead_received", `Signed up on the website (language: ${lead.language}).`, {
       leadId: lead.leadId,

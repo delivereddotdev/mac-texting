@@ -5,7 +5,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { nowIso } from "../clock.ts";
 import { config } from "../config.ts";
 import { code, log } from "../log.ts";
-import { Lead, LeadRecordFromJson, QueueError } from "./domain.ts";
+import { attributionFromRecord, Lead, LeadRecordFromJson, QueueError } from "./domain.ts";
 
 const LEADS_HASH = "leads";
 const PENDING_LIST = "pending";
@@ -19,7 +19,6 @@ const UpstashReply = Schema.Struct({
 
 const decodeUpstashReply = Schema.decodeUnknownEffect(UpstashReply);
 const decodeLeadRecord = Schema.decodeUnknownEffect(LeadRecordFromJson);
-const encodeLeadRecord = Schema.encodeEffect(LeadRecordFromJson);
 const decodeOptionalString = Schema.decodeUnknownEffect(Schema.NullOr(Schema.String));
 
 export type UpstashSettings = {
@@ -150,11 +149,13 @@ export class LeadQueue extends Context.Service<
             yield* removeFromProcessing(phone);
             continue;
           }
+          const attribution = attributionFromRecord(decoded.value);
           return Option.some(
             new Lead({
               phone,
               language: decoded.value.language,
               requestedAt: decoded.value.requestedAt,
+              ...(attribution === undefined ? {} : { attribution }),
             }),
           );
         }
@@ -168,12 +169,17 @@ export class LeadQueue extends Context.Service<
             Effect.catch(() => Effect.succeed(Option.none())),
           );
           if (Option.isSome(decoded)) {
-            const updated = yield* encodeLeadRecord({
-              ...decoded.value,
-              handedOffAt: nowIso(),
-            }).pipe(
-              Effect.mapError((cause) => new QueueError({ message: "Could not encode lead record", cause })),
-            );
+            const updated = yield* Effect.try({
+              try: () => {
+                const parsed: unknown = JSON.parse(rawRecord);
+                const base =
+                  typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
+                    ? (parsed as Record<string, unknown>)
+                    : decoded.value;
+                return JSON.stringify({ ...base, handedOffAt: nowIso() });
+              },
+              catch: (cause) => new QueueError({ message: "Could not encode lead record", cause }),
+            });
             yield* command(["HSET", LEADS_HASH, phone, updated]);
           }
         }

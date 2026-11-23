@@ -18,7 +18,17 @@ export {
   type AiView,
   type MessageForAi,
 } from "./ai.ts";
-export { findContactByPhone, getThread, listActiveConversations, listContacts, replyMode, setReplyMode } from "./contacts.ts";
+export {
+  contactMetaProfile,
+  contactMetaProfileByPhone,
+  findContactByPhone,
+  getThread,
+  listActiveConversations,
+  listContacts,
+  replyMode,
+  setReplyMode,
+} from "./contacts.ts";
+export { hasMetaEventSent, recordMetaEvent } from "./events.ts";
 export { CONTACT_FIELDS } from "./fields.ts";
 export { parsePhone } from "./phone.ts";
 export {
@@ -52,9 +62,12 @@ export {
   REPLY_MODES,
   type Author,
   type ContactId,
+  type ContactMetaProfile,
   type ContactSummary,
   type Delivery,
   type IncomingRow,
+  type LeadAttribution,
+  type LeadUtm,
   type MessagesHeard,
   type Phone,
   type ReplyMode,

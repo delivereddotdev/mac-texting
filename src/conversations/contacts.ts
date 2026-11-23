@@ -4,8 +4,10 @@ import {
   REPLY_MODES,
   type Author,
   type ContactId,
+  type ContactMetaProfile,
   type ContactSummary,
   type Delivery,
+  type LeadAttribution,
   type Phone,
   type ReplyMode,
   type Route,
@@ -27,6 +29,7 @@ export type ContactRow = {
   turn_due_at: string | null;
   turn_tries: number;
   first_message_due_at: string | null;
+  attribution: string | null;
 };
 
 const DEFAULT_REPLY_MODE: ReplyMode = "first_only";
@@ -54,6 +57,39 @@ export function aiMayAct(contact: ContactRow): boolean {
 
 export function fieldsOf(contact: ContactRow): Record<string, string> {
   return JSON.parse(contact.fields) as Record<string, string>;
+}
+
+export function attributionOf(contact: ContactRow): LeadAttribution | null {
+  if (contact.attribution === null) return null;
+  try {
+    const parsed: unknown = JSON.parse(contact.attribution);
+    if (typeof parsed !== "object" || parsed === null) return null;
+    return parsed as LeadAttribution;
+  } catch {
+    return null;
+  }
+}
+
+export function contactMetaProfile(id: ContactId): ContactMetaProfile | null {
+  const contact = contactRow(id);
+  if (contact === null) return null;
+  return {
+    contactId: contact.id,
+    phone: contact.phone,
+    fields: fieldsOf(contact),
+    attribution: attributionOf(contact),
+  };
+}
+
+export function contactMetaProfileByPhone(phone: Phone): ContactMetaProfile | null {
+  const contact = db().query<ContactRow, [string]>("SELECT * FROM contacts WHERE phone = ?").get(phone);
+  if (contact === null) return null;
+  return {
+    contactId: contact.id,
+    phone: contact.phone,
+    fields: fieldsOf(contact),
+    attribution: attributionOf(contact),
+  };
 }
 
 export function findContactByPhone(phone: Phone): ContactId | null {

@@ -12,6 +12,7 @@ export function openStore(): void {
   database = new Database(join(dir, "app.sqlite"), { create: true, strict: true });
   database.exec(SCHEMA);
   ensureColumn(database, "contacts", "first_message_due_at", "TEXT");
+  ensureColumn(database, "contacts", "attribution", "TEXT");
 }
 
 function ensureColumn(conn: Database, table: string, column: string, definition: string): void {

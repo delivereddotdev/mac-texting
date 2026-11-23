@@ -231,4 +231,58 @@ describe("website lead handoff", () => {
       await upstash.stop();
     }
   });
+
+  test("LeadQueue preserves Meta attribution in Redis on ack and forwards it on handoff", async () => {
+    const phone = "+14695550107";
+    const attribution = {
+      eventId: "lead-evt-1",
+      fbp: "fb.1.1700000000.123456",
+      fbc: "fb.1.1700000000.AbCdEf",
+      fbclid: "AbCdEf",
+      utm: { source: "meta", medium: "paid", campaign: "example" },
+      landingUrl: "https://example.com/?fbclid=AbCdEf&utm_source=meta",
+      clientIp: "203.0.113.42",
+      userAgent: "Mozilla/5.0 Test",
+    };
+    const upstash = startFakeUpstash({
+      pending: [phone],
+      leads: {
+        [phone]: JSON.stringify({
+          language: "en",
+          requestedAt: "2026-11-23T10:00:00.000Z",
+          ...attribution,
+        }),
+      },
+    });
+
+    try {
+      const handedOff: Lead[] = [];
+      const queueLayer = LeadQueue.layer.pipe(
+        Layer.provide(Layer.succeed(UpstashConfig)({ url: upstash.url, token: "test-token" })),
+      );
+      const botLayer = Layer.succeed(TextingBot)(
+        TextingBot.of({
+          handoff: (lead) =>
+            Effect.sync(() => {
+              handedOff.push(lead);
+            }),
+        }),
+      );
+
+      await Effect.runPromise(drainQueue.pipe(Effect.provide(Layer.merge(queueLayer, botLayer))));
+
+      expect(handedOff).toHaveLength(1);
+      expect(handedOff[0]!.attribution).toEqual(attribution);
+      const stored = JSON.parse(upstash.leads.get(phone)!);
+      expect(typeof stored.handedOffAt).toBe("string");
+      expect(stored.fbp).toBe(attribution.fbp);
+      expect(stored.fbc).toBe(attribution.fbc);
+      expect(stored.eventId).toBe(attribution.eventId);
+      expect(stored.utm).toEqual(attribution.utm);
+      expect(stored.clientIp).toBe(attribution.clientIp);
+      expect(stored.userAgent).toBe(attribution.userAgent);
+    } finally {
+      await upstash.stop();
+    }
+  });
 });

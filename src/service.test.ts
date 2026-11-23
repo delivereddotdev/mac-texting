@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { LESSON_CALENDAR } from "../dev/fake-calendar.ts";
@@ -790,5 +791,102 @@ describe("the phone app's API", () => {
     const page = await app.get("/contacts/3");
     expect(page.status).toBe(200);
     expect(page.body).toContain('<div id="root">');
+  });
+});
+
+describe("Meta Conversions API", () => {
+  test("booking sends Schedule once with stored attribution, and purchase endpoint sends Purchase", async () => {
+    const received: { path: string; body: any }[] = [];
+    const metaServer = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(request) {
+        const url = new URL(request.url);
+        const body = await request.json();
+        received.push({ path: url.pathname, body });
+        return Response.json({ events_received: 1 });
+      },
+    });
+
+    try {
+      const app = await start({
+        meta: {
+          baseUrl: metaServer.url.href.replace(/\/+$/, ""),
+          accessToken: "meta-test-token",
+          pixelId: "123456789",
+        },
+      });
+      await app.put("/api/reply-mode", { mode: "auto" });
+      const attribution = {
+        eventId: "lead-event-99",
+        fbp: "fb.1.1700000000.999",
+        fbc: "fb.1.1700000000.ClickId99",
+        landingUrl: "https://example.com/?fbclid=ClickId99",
+        clientIp: "198.51.100.7",
+        userAgent: "Mozilla/5.0 UnitTest",
+      };
+      const leadReply = await app.post("/api/leads", { phone: PARENT, language: "en", attribution });
+      expect(leadReply.status).toBe(200);
+      const contactId = leadReply.body.contactId as number;
+      await app.waitForTexts(PARENT, 1);
+
+      app.openai.planTurn([
+        { call: "update_contact", args: { parentName: "Sarah Kim", childName: "Leo", childGrade: null, homeAddress: null, notes: null } },
+        { call: "create_calendar_event", args: { title: "Free lesson: Leo", start: "2026-11-24T16:00:00-06:00", end: "2026-11-24T17:00:00-06:00", notes: null } },
+        { call: "create_calendar_event", args: { title: "Free lesson: Leo (backup)", start: "2026-11-25T16:00:00-06:00", end: "2026-11-25T17:00:00-06:00", notes: null } },
+        { call: "send_message", args: { text: "Booked!" } },
+      ]);
+      app.messages.parentTexts(PARENT, "Tuesday at 4 works");
+      await app.waitForThread(contactId, "parent text stored", (t) => messagesOf(t).length === 2);
+      app.advanceClock(6);
+      await app.waitForTexts(PARENT, 2);
+      await app.waitForThread(contactId, "meta schedule event recorded", (t) => eventsOf(t).includes("meta_event_sent"));
+
+      expect(received).toHaveLength(1);
+      expect(received[0]!.path).toBe("/123456789/events");
+      expect(received[0]!.body.access_token).toBe("meta-test-token");
+      const scheduleEvent = received[0]!.body.data[0];
+      expect(scheduleEvent.event_name).toBe("Schedule");
+      expect(scheduleEvent.event_id).toBe(`schedule:contact:${contactId}`);
+      expect(scheduleEvent.action_source).toBe("chat");
+      expect(scheduleEvent.event_source_url).toBe(attribution.landingUrl);
+      expect(scheduleEvent.user_data).toEqual({
+        ph: [createHash("sha256").update("14695550134").digest("hex")],
+        country: [createHash("sha256").update("us").digest("hex")],
+        fn: [createHash("sha256").update("sarah").digest("hex")],
+        ln: [createHash("sha256").update("kim").digest("hex")],
+        fbp: attribution.fbp,
+        fbc: attribution.fbc,
+        client_ip_address: attribution.clientIp,
+        client_user_agent: attribution.userAgent,
+      });
+
+      const purchaseReply = await app.post("/api/meta/purchase", {
+        phone: PARENT,
+        value: 50,
+        currency: "USD",
+        email: "Sarah@Example.com",
+        eventId: "purchase-test-1",
+      });
+      expect(purchaseReply.status).toBe(200);
+      expect(purchaseReply.body).toEqual({
+        ok: true,
+        eventId: "purchase-test-1",
+        eventsReceived: 1,
+        matchedContact: true,
+        hadAttribution: true,
+      });
+      expect(received).toHaveLength(2);
+      const purchaseEvent = received[1]!.body.data[0];
+      expect(purchaseEvent.event_name).toBe("Purchase");
+      expect(purchaseEvent.event_id).toBe("purchase-test-1");
+      expect(purchaseEvent.action_source).toBe("other");
+      expect(purchaseEvent.custom_data).toEqual({ value: 50, currency: "USD" });
+      expect(purchaseEvent.user_data.em).toEqual([createHash("sha256").update("sarah@example.com").digest("hex")]);
+      expect(purchaseEvent.user_data.fbp).toBe(attribution.fbp);
+      expect(purchaseEvent.user_data.fbc).toBe(attribution.fbc);
+    } finally {
+      await metaServer.stop(true);
+    }
   });
 });

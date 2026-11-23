@@ -4,7 +4,7 @@ import { loadConfig, servicePort } from "./config.ts";
 import { becomeResponsibleProcess, exitWhenOrphaned } from "./host/index.ts";
 import { startService } from "./service.ts";
 
-const USAGE = `usage: mac-texting [serve | check | add-lead <phone> [language] | authorize-calendar]`;
+const USAGE = `usage: mac-texting [serve | check | add-lead <phone> [language] | send-purchase <phone> <value> [currency] [--email <email>] [--event-id <id>] [--test-code <code>] | authorize-calendar]`;
 
 async function serve(): Promise<void> {
   await becomeResponsibleProcess();
@@ -29,6 +29,39 @@ async function addLead(phone: string | undefined, language: string | undefined):
   if (!response.ok) process.exitCode = 1;
 }
 
+async function sendPurchase(args: string[]): Promise<void> {
+  const positional: string[] = [];
+  let email: string | undefined;
+  let eventId: string | undefined;
+  let testEventCode: string | undefined;
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i]!;
+    if (arg === "--email") email = args[++i];
+    else if (arg === "--event-id") eventId = args[++i];
+    else if (arg === "--test-code") testEventCode = args[++i];
+    else positional.push(arg);
+  }
+  const [phone, rawValue, currency] = positional;
+  const value = Number(rawValue);
+  if (phone === undefined || rawValue === undefined || !Number.isFinite(value) || value <= 0) {
+    throw new Error(USAGE);
+  }
+  const response = await fetch(`http://127.0.0.1:${servicePort()}/api/meta/purchase`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      phone,
+      value,
+      ...(currency === undefined ? {} : { currency }),
+      ...(email === undefined ? {} : { email }),
+      ...(eventId === undefined ? {} : { eventId }),
+      ...(testEventCode === undefined ? {} : { testEventCode }),
+    }),
+  });
+  console.log(response.status, await response.text());
+  if (!response.ok) process.exitCode = 1;
+}
+
 async function authorize(): Promise<void> {
   loadConfig();
   const reply = await authorizeCalendar();
@@ -47,6 +80,8 @@ async function main(argv: string[]): Promise<void> {
       return;
     case "add-lead":
       return addLead(rest[0], rest[1]);
+    case "send-purchase":
+      return sendPurchase(rest);
     case "authorize-calendar":
       return authorize();
     default:

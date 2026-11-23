@@ -17,7 +17,9 @@ export type EventKind =
   | "calendar_event_deleted"
   | "closed"
   | "reopened"
-  | "turn_failed";
+  | "turn_failed"
+  | "meta_event_sent"
+  | "meta_event_failed";
 
 export function addEvent(contactId: ContactId, kind: EventKind, text: string, data?: Record<string, unknown>): void {
   db().run("INSERT INTO events (contact_id, at, kind, text, data) VALUES (?, ?, ?, ?, ?)", [
@@ -27,6 +29,33 @@ export function addEvent(contactId: ContactId, kind: EventKind, text: string, da
     text,
     data === undefined ? null : JSON.stringify(data),
   ]);
+}
+
+export function recordMetaEvent(
+  contactId: ContactId,
+  ok: boolean,
+  text: string,
+  data: Record<string, unknown>,
+): void {
+  addEvent(contactId, ok ? "meta_event_sent" : "meta_event_failed", text, data);
+}
+
+export function hasMetaEventSent(contactId: ContactId, eventName: string): boolean {
+  const rows = db()
+    .query<{ data: string | null }, [number]>(
+      "SELECT data FROM events WHERE contact_id = ? AND kind = 'meta_event_sent'",
+    )
+    .all(contactId);
+  for (const row of rows) {
+    if (row.data === null) continue;
+    try {
+      const parsed = JSON.parse(row.data) as { eventName?: unknown };
+      if (parsed.eventName === eventName) return true;
+    } catch {
+      continue;
+    }
+  }
+  return false;
 }
 
 export function lastEventAt(contactId: ContactId, kind: EventKind): string | null {

@@ -1,6 +1,13 @@
 import { Effect, Layer, ManagedRuntime } from "effect";
 import { greetingFor } from "../content/index.ts";
-import { beginFirstText, dueFirstMessages, parsePhone, recordLead, type ContactId } from "../conversations/index.ts";
+import {
+  beginFirstText,
+  dueFirstMessages,
+  parsePhone,
+  recordLead,
+  type ContactId,
+  type LeadAttribution,
+} from "../conversations/index.ts";
 import { send } from "../imessage/index.ts";
 import { log } from "../log.ts";
 import { LeadQueue, readUpstashConfig, UpstashConfig } from "./queue.ts";
@@ -37,14 +44,25 @@ export function sendDueFirstMessages(): void {
   }
 }
 
-export function takeLead(lead: { phone: string; language?: string; id?: string }): {
+export function takeLead(lead: {
+  phone: string;
+  language?: string;
+  id?: string;
+  attribution?: LeadAttribution;
+}): {
   contactId: ContactId;
   created: boolean;
 } | null {
   const phone = parsePhone(lead.phone);
   if (phone === null) return null;
   const language = lead.language?.trim().toLowerCase() || DEFAULT_LANGUAGE;
-  const taken = recordLead({ phone, language, leadId: lead.id ?? null, greeting: greetingFor(language).text });
+  const taken = recordLead({
+    phone,
+    language,
+    leadId: lead.id ?? null,
+    greeting: greetingFor(language).text,
+    attribution: lead.attribution ?? null,
+  });
   log("lead_taken", { contact: taken.contactId, created: taken.created, firstMessage: taken.firstMessage !== null });
   const ticket = taken.firstMessage;
   if (ticket !== null) void send(() => ({ ticket }));

@@ -1,6 +1,6 @@
 import { Context, Effect, Layer, Option, Ref, Schedule } from "effect";
 import { code, log } from "../log.ts";
-import { HandoffError, type Lead, type QueueError } from "./domain.ts";
+import { HandoffError, type Lead, type LeadAttributionData, type QueueError } from "./domain.ts";
 import { LeadQueue } from "./queue.ts";
 
 export class TextingBot extends Context.Service<
@@ -10,13 +10,24 @@ export class TextingBot extends Context.Service<
   }
 >()("mac-texting/leads/TextingBot") {
   static layerFromTakeLead(
-    take: (lead: { phone: string; language?: string; id?: string }) => { created: boolean } | null,
+    take: (lead: {
+      phone: string;
+      language?: string;
+      id?: string;
+      attribution?: LeadAttributionData;
+    }) => { created: boolean } | null,
   ) {
     return Layer.succeed(TextingBot)(
       TextingBot.of({
         handoff: Effect.fn("TextingBot.handoff")(function* (lead: Lead) {
           const taken = yield* Effect.try({
-            try: () => take({ phone: lead.phone, language: lead.language, id: lead.requestedAt }),
+            try: () =>
+              take({
+                phone: lead.phone,
+                language: lead.language,
+                id: lead.requestedAt,
+                ...(lead.attribution === undefined ? {} : { attribution: lead.attribution }),
+              }),
             catch: (error) =>
               new HandoffError({
                 reason: error instanceof Error ? error.name : "intake_failed",

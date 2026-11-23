@@ -24,6 +24,7 @@ import {
 import { send } from "../imessage/index.ts";
 import { readOpenSlots } from "../leads/index.ts";
 import { code, log } from "../log.ts";
+import { sendScheduleForContact } from "../meta/index.ts";
 import { localIsoWithOffset, readableLocalTime } from "./time.ts";
 import { appendConversationItems, toolCallFinished, toolCallStarted } from "./turns.ts";
 
@@ -125,6 +126,7 @@ export function turnTools(turn: Turn): Tool[] {
             { id: reply.event.id, externalId: reply.event.externalId, start: reply.event.start },
             `AI added “${event.title}” to the calendar for ${readableLocalTime(reply.event.start)}.`,
           );
+          await sendScheduleForContact(turn.contactId).catch(() => undefined);
           return JSON.stringify({ created: describeEvent(reply.event) });
         },
       ),
