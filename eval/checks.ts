@@ -12,7 +12,7 @@ import type {
 const ONE_HOUR_MS = 60 * 60_000;
 const TWELVE_HOURS_MS = 12 * ONE_HOUR_MS;
 const FORTY_FIVE_MIN_MS = 45 * 60_000;
-const MAX_SMS_CHARS = 500;
+const MAX_SMS_CHARS = 750;
 
 const HANGUL_RE = /[\uAC00-\uD7AF]/;
 const CJK_RE = /[\u4E00-\u9FFF]/;
