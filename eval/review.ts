@@ -500,6 +500,46 @@ select, button, textarea {
   text-align: center;
   color: var(--muted);
 }
+.kb-hints {
+  font-size: 11px;
+  color: var(--muted);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  line-height: 1.5;
+}
+.kb-hints kbd {
+  display: inline-block;
+  padding: 0 5px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: var(--panel-alt);
+  color: var(--ink);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  font-weight: 600;
+}
+.toast {
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%) translateY(12px);
+  background: var(--ink);
+  color: var(--panel);
+  padding: 8px 14px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.16s ease, transform 0.16s ease;
+  z-index: 40;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+}
+.toast.show {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
 </style>
 </head>
 <body>
@@ -507,7 +547,7 @@ select, button, textarea {
   <span class="brand">mac-texting evals</span>
   <select id="runSelect" class="run-select"></select>
   <div id="runMeta" class="meta-strip"></div>
-  <button id="copyBtn" class="btn primary" type="button">Copy feedback summary</button>
+  <button id="copyBtn" class="btn primary" type="button">Copy feedback (y)</button>
 </header>
 <div class="layout">
   <aside class="sidebar">
@@ -521,6 +561,7 @@ select, button, textarea {
   </aside>
   <main id="detail" class="main"></main>
 </div>
+<div id="toast" class="toast" aria-live="polite"></div>
 <script>
 const state = {
   runs: [],
@@ -854,16 +895,20 @@ function renderDetail() {
     '<div class="review-actions">' +
     '<button type="button" id="passBtn" class="btn ' +
     (rev.verdict === "pass" ? "pass-on" : "") +
-    '">Pass (p)</button>' +
+    '">Pass (q / p)</button>' +
     '<button type="button" id="failBtn" class="btn ' +
     (rev.verdict === "fail" ? "fail-on" : "") +
-    '">Fail (f)</button>' +
-    '<button type="button" id="clearBtn" class="btn">Clear</button>' +
+    '">Fail (f / ;)</button>' +
+    '<button type="button" id="clearBtn" class="btn">Clear (x)</button>' +
     '<span id="saveStatus" class="save-status">' +
     (rev.updatedAt ? "Saved " + esc(fmtShortTime(rev.updatedAt)) : "Not reviewed") +
     "</span>" +
     "</div>" +
-    '<textarea id="commentInput" class="comment-input" placeholder="Notes for the next prompt-tuning round...">' +
+    '<div class="kb-hints">' +
+    '<span>Left hand: <kbd>a</kbd><kbd>d</kbd> prev/next · <kbd>w</kbd><kbd>s</kbd> scroll · <kbd>q</kbd> pass+next · <kbd>f</kbd> fail · <kbd>e</kbd> note</span>' +
+    '<span>Right hand: <kbd>←</kbd><kbd>→</kbd> prev/next · <kbd>↑</kbd><kbd>↓</kbd> scroll · <kbd>p</kbd> pass+next · <kbd>;</kbd> fail · <kbd>↵</kbd> note · <kbd>esc</kbd> save</span>' +
+    "</div>" +
+    '<textarea id="commentInput" class="comment-input" placeholder="Notes for the next prompt-tuning round... (Esc to save & return to nav)">' +
     esc(rev.comment || "") +
     "</textarea>" +
     "</div>" +
@@ -874,25 +919,75 @@ function renderDetail() {
     "</div></section>" +
     factsSectionHtml;
 
-  document.getElementById("passBtn").onclick = () => persistReview(s.id, "pass", document.getElementById("commentInput").value);
-  document.getElementById("failBtn").onclick = () => persistReview(s.id, "fail", document.getElementById("commentInput").value);
-  document.getElementById("clearBtn").onclick = () => persistReview(s.id, null, "");
+  document.getElementById("passBtn").onclick = () =>
+    persistReview(s.id, "pass", document.getElementById("commentInput").value, { advance: false });
+  document.getElementById("failBtn").onclick = () =>
+    persistReview(s.id, "fail", document.getElementById("commentInput").value, { advance: false });
+  document.getElementById("clearBtn").onclick = () => persistReview(s.id, null, "", { advance: false });
   const textarea = document.getElementById("commentInput");
   textarea.onblur = () => {
     const existing = state.report.reviews?.[s.id] || { verdict: null, comment: "" };
     if (textarea.value !== (existing.comment || "")) {
-      persistReview(s.id, existing.verdict, textarea.value);
+      persistReview(s.id, existing.verdict, textarea.value, { advance: false });
     }
   };
   textarea.onkeydown = (event) => {
-    if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+    if (event.key === "Escape") {
+      event.preventDefault();
       const existing = state.report.reviews?.[s.id] || { verdict: null, comment: "" };
-      persistReview(s.id, existing.verdict, textarea.value);
+      if (textarea.value !== (existing.comment || "")) {
+        persistReview(s.id, existing.verdict, textarea.value, { advance: false });
+        showToast("Note saved");
+      }
+      textarea.blur();
+    } else if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+      event.preventDefault();
+      const existing = state.report.reviews?.[s.id] || { verdict: null, comment: "" };
+      persistReview(s.id, existing.verdict, textarea.value, { advance: false });
+      showToast("Note saved");
+      textarea.blur();
     }
   };
 }
 
-async function persistReview(scenarioId, verdict, comment) {
+let toastTimer = null;
+function showToast(message) {
+  const el = document.getElementById("toast");
+  if (!el) return;
+  el.textContent = message;
+  el.classList.add("show");
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    el.classList.remove("show");
+  }, 1400);
+}
+
+function focusScenario(id) {
+  state.selectedId = id;
+  renderSidebar();
+  renderDetail();
+  window.scrollTo({ top: 0, behavior: "instant" });
+  const active = document.querySelector('.scenario-item[data-id="' + CSS.escape(id) + '"]');
+  if (active) active.scrollIntoView({ block: "nearest" });
+}
+
+function stepScenario(delta) {
+  const list = filteredScenarios();
+  if (list.length === 0) return false;
+  const idx = list.findIndex((s) => s.id === state.selectedId);
+  const nextIdx = idx < 0 ? 0 : idx + delta;
+  if (nextIdx >= 0 && nextIdx < list.length) {
+    focusScenario(list[nextIdx].id);
+    return true;
+  }
+  return false;
+}
+
+async function persistReview(scenarioId, verdict, comment, opts = {}) {
+  const beforeList = filteredScenarios();
+  const beforeIdx = beforeList.findIndex((s) => s.id === scenarioId);
+  const nextIdIfKept = beforeIdx >= 0 && beforeIdx + 1 < beforeList.length ? beforeList[beforeIdx + 1].id : null;
+
   const statusEl = document.getElementById("saveStatus");
   if (statusEl) statusEl.textContent = "Saving...";
   const res = await fetch("/api/review", {
@@ -907,6 +1002,7 @@ async function persistReview(scenarioId, verdict, comment) {
   });
   if (!res.ok) {
     if (statusEl) statusEl.textContent = "Save failed";
+    showToast("Save failed");
     return;
   }
   const saved = await res.json();
@@ -916,6 +1012,26 @@ async function persistReview(scenarioId, verdict, comment) {
   } else {
     state.report.reviews[scenarioId] = saved.review;
   }
+
+  if (opts.advance) {
+    const afterList = filteredScenarios();
+    if (nextIdIfKept && afterList.some((s) => s.id === nextIdIfKept)) {
+      state.selectedId = nextIdIfKept;
+    } else if (afterList.length > 0 && !afterList.some((s) => s.id === scenarioId)) {
+      state.selectedId = afterList[Math.min(beforeIdx, afterList.length - 1)].id;
+    }
+    renderTopMeta();
+    renderSidebar();
+    renderDetail();
+    window.scrollTo({ top: 0, behavior: "instant" });
+    const active = state.selectedId
+      ? document.querySelector('.scenario-item[data-id="' + CSS.escape(state.selectedId) + '"]')
+      : null;
+    if (active) active.scrollIntoView({ block: "nearest" });
+    showToast(state.selectedId !== scenarioId ? "Passed → next" : "Passed (last one!)");
+    return;
+  }
+
   renderTopMeta();
   renderSidebar();
   renderDetail();
@@ -965,8 +1081,9 @@ document.getElementById("copyBtn").onclick = async () => {
   await navigator.clipboard.writeText(text);
   const btn = document.getElementById("copyBtn");
   btn.textContent = "Copied!";
+  showToast("Feedback summary copied");
   setTimeout(() => {
-    btn.textContent = "Copy feedback summary";
+    btn.textContent = "Copy feedback (y)";
   }, 1500);
 };
 
@@ -988,9 +1105,7 @@ document.querySelector(".filters").onclick = (event) => {
 document.getElementById("scenarioList").onclick = (event) => {
   const btn = event.target.closest(".scenario-item");
   if (!btn) return;
-  state.selectedId = btn.dataset.id;
-  renderSidebar();
-  renderDetail();
+  focusScenario(btn.dataset.id);
 };
 
 document.getElementById("detail").onclick = (event) => {
@@ -1003,29 +1118,47 @@ document.getElementById("detail").onclick = (event) => {
 };
 
 document.addEventListener("keydown", (event) => {
+  if (event.metaKey || event.ctrlKey || event.altKey) return;
   const tag = document.activeElement?.tagName;
   if (tag === "TEXTAREA" || tag === "INPUT" || tag === "SELECT") return;
-  const list = filteredScenarios();
-  const idx = list.findIndex((s) => s.id === state.selectedId);
-  if (event.key === "j" || event.key === "ArrowDown") {
-    if (idx >= 0 && idx + 1 < list.length) {
-      state.selectedId = list[idx + 1].id;
-      renderSidebar();
-      renderDetail();
-    }
-  } else if (event.key === "k" || event.key === "ArrowUp") {
-    if (idx > 0) {
-      state.selectedId = list[idx - 1].id;
-      renderSidebar();
-      renderDetail();
-    }
-  } else if (event.key === "p" && state.selectedId) {
-    document.getElementById("passBtn")?.click();
-  } else if (event.key === "f" && state.selectedId) {
-    document.getElementById("failBtn")?.click();
-  } else if (event.key === "c" && state.selectedId) {
+  const key = event.key;
+  const lower = key.toLowerCase();
+  if (lower === "s" || lower === "k" || key === "ArrowDown") {
     event.preventDefault();
-    document.getElementById("commentInput")?.focus();
+    window.scrollBy({ top: 260, behavior: "smooth" });
+  } else if (lower === "w" || lower === "i" || key === "ArrowUp") {
+    event.preventDefault();
+    window.scrollBy({ top: -260, behavior: "smooth" });
+  } else if (lower === "d" || lower === "l" || key === "ArrowRight") {
+    event.preventDefault();
+    stepScenario(1);
+  } else if (lower === "a" || lower === "j" || key === "ArrowLeft") {
+    event.preventDefault();
+    stepScenario(-1);
+  } else if ((lower === "q" || lower === "p" || key === "1" || key === ".") && state.selectedId) {
+    event.preventDefault();
+    const comment = document.getElementById("commentInput")?.value ?? "";
+    persistReview(state.selectedId, "pass", comment, { advance: true });
+  } else if ((lower === "f" || key === ";" || key === "2" || key === ",") && state.selectedId) {
+    event.preventDefault();
+    const comment = document.getElementById("commentInput")?.value ?? "";
+    persistReview(state.selectedId, "fail", comment, { advance: false });
+    showToast("Marked Fail — press e or Enter to add a note");
+  } else if ((lower === "e" || (key === "c") || key === "Enter" || key === "/") && state.selectedId) {
+    event.preventDefault();
+    const textarea = document.getElementById("commentInput");
+    if (textarea) {
+      textarea.scrollIntoView({ behavior: "smooth", block: "center" });
+      textarea.focus();
+      textarea.setSelectionRange(textarea.value.length, textarea.value.length);
+    }
+  } else if ((lower === "x" || key === "0") && state.selectedId) {
+    event.preventDefault();
+    persistReview(state.selectedId, null, "", { advance: false });
+    showToast("Cleared");
+  } else if (lower === "y" || key === "C") {
+    event.preventDefault();
+    document.getElementById("copyBtn")?.click();
   }
 });
 
