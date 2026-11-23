@@ -8,6 +8,7 @@ import { FakeCalendar, LESSON_CALENDAR } from "../dev/fake-calendar.ts";
 import { FakeMessages } from "../dev/fake-imsg.ts";
 import { until } from "../dev/until.ts";
 import { evaluateChecks } from "./checks.ts";
+import { REALISTIC_SCENARIOS } from "./realistic-scenarios.ts";
 import { startRedisStandIn } from "./redis-standin.ts";
 import { SCENARIOS } from "./scenarios.ts";
 import { formatChicagoNow } from "./time.ts";
@@ -31,8 +32,12 @@ const VALID_EFFORTS = new Set<ReasoningEffort>(["low", "medium", "high", "xhigh"
 const TURN_TIMEOUT_MS = 120_000;
 const STARTUP_TIMEOUT_MS = 20_000;
 const DONE_MARKER = "<<<DONE>>>";
+const BURST_SPLIT = "||";
+
+type SuiteName = "realistic" | "edge" | "all";
 
 type CliOptions = {
+  suite: SuiteName;
   scenarioFilters: string[];
   effort: ReasoningEffort | null;
   concurrency: number;
@@ -41,6 +46,7 @@ type CliOptions = {
 };
 
 function parseArgs(argv: string[]): CliOptions {
+  let suite: SuiteName = "realistic";
   const scenarioFilters: string[] = [];
   let effort: ReasoningEffort | null = null;
   let concurrency = DEFAULT_CONCURRENCY;
@@ -51,6 +57,12 @@ function parseArgs(argv: string[]): CliOptions {
     const arg = argv[i];
     if (arg === "--dry-run") {
       dryRun = true;
+    } else if (arg === "--suite") {
+      const value = argv[++i];
+      if (value !== "realistic" && value !== "edge" && value !== "all") {
+        throw new Error("--suite must be one of: realistic, edge, all");
+      }
+      suite = value;
     } else if (arg === "--scenario" || arg === "-s") {
       const value = argv[++i];
       if (!value) throw new Error("--scenario requires a scenario id");
@@ -73,7 +85,7 @@ function parseArgs(argv: string[]): CliOptions {
       simModel = value;
     } else if (arg === "--help" || arg === "-h") {
       console.log(
-        "usage: bun eval/run.ts [--scenario id[,id2]] [--effort low|medium|high|xhigh] [--concurrency 3] [--sim-model slug] [--dry-run]",
+        "usage: bun eval/run.ts [--suite realistic|edge|all] [--scenario id[,id2]] [--effort low|medium|high|xhigh] [--concurrency 3] [--sim-model slug] [--dry-run]",
       );
       process.exit(0);
     } else {
@@ -81,7 +93,7 @@ function parseArgs(argv: string[]): CliOptions {
     }
   }
 
-  return { scenarioFilters, effort, concurrency, simModel, dryRun };
+  return { suite, scenarioFilters, effort, concurrency, simModel, dryRun };
 }
 
 function readOpenRouterApiKey(): string | null {
@@ -123,19 +135,26 @@ function prepareContentDir(targetDir: string, effortOverride: ReasoningEffort | 
   }
 }
 
-function selectScenarios(filters: string[]): EvalScenario[] {
-  if (filters.length === 0) return SCENARIOS;
-  const byId = new Map(SCENARIOS.map((s) => [s.id, s]));
-  const selected: EvalScenario[] = [];
-  for (const id of filters) {
-    const found = byId.get(id);
-    if (!found) {
-      throw new Error(`Unknown scenario "${id}". Available: ${SCENARIOS.map((s) => s.id).join(", ")}`);
+function selectScenarios(suite: SuiteName, filters: string[]): EvalScenario[] {
+  const all = [...REALISTIC_SCENARIOS, ...SCENARIOS];
+  if (filters.length > 0) {
+    const byId = new Map(all.map((s) => [s.id, s]));
+    const selected: EvalScenario[] = [];
+    for (const id of filters) {
+      const found = byId.get(id);
+      if (!found) {
+        throw new Error(`Unknown scenario "${id}". Available: ${all.map((s) => s.id).join(", ")}`);
+      }
+      if (!selected.includes(found)) selected.push(found);
     }
-    if (!selected.includes(found)) selected.push(found);
+    return selected;
   }
-  return selected;
+  if (suite === "realistic") return REALISTIC_SCENARIOS;
+  if (suite === "edge") return SCENARIOS;
+  return all;
 }
+
+const SALES_LETTER_CONTEXT = "You signed up to ask about a programming class for your child.";
 
 async function generateParentReply(params: {
   apiKey: string;
@@ -146,20 +165,22 @@ async function generateParentReply(params: {
   messages: RecordedMessage[];
 }): Promise<string> {
   const systemPrompt = [
-    "You are roleplaying a real, busy parent in Chicago texting a stranger (Alex, a tutor) on iMessage after leaving your phone number on a website ad.",
+    "You are method-acting a real parent in Chicago texting Alex on iMessage right after clicking his ad, reading his sales letter, and entering your phone number.",
     `Current date and time in Chicago, IL (Central Time): ${formatChicagoNow(params.now)}.`,
     "",
-    "Who you are (private background — DO NOT volunteer these details unless Alex asks or it comes up naturally):",
+    SALES_LETTER_CONTEXT,
+    "",
+    "YOUR CHARACTER (live inside this person's head, moment, emotion, and self-interest — do NOT act like a compliant demo script):",
     params.persona,
     "",
-    "How real parents actually text:",
-    "- NEVER dump your background. If Alex asks 'Do I have the right number?', just say something like 'Yes', 'Yeah hi', or 'Yes, who is this?' — do NOT volunteer your name, your kid's name, grade, schedule, or address.",
-    "- Guard your home address and your child's name until Alex asks for them and you've agreed on a time.",
-    "- Keep texts short and casual: usually 2 to 15 words. Real people use fragments ('10th', 'thurs works', 'ok wait how much is it'), sometimes lowercase, rarely exclamation marks.",
-    "- Be mildly cautious like any mom texting a stranger who wants to come to her house. Don't sound overly eager or enthusiastic ('Awesome, thanks so much!').",
-    "- Answer only what was just asked, or ask one natural question of your own. Never cram multiple topics or info-dumps into one text.",
-    "- Write ONLY the raw SMS text — no quotes, no stage directions, no markdown, never break character.",
-    `- Only when the conversation is genuinely finished (e.g. booked and you have nothing else to ask, or you said you'll check with your spouse and Alex acknowledged), reply with ONLY ${DONE_MARKER}.`,
+    "How to stay 100% real:",
+    "- You are NOT trying to help Alex succeed or move cleanly down a checklist. Act purely in your own family's interest, driven by what you were just doing, your mood, your worries, and what you actually want out of this text exchange.",
+    "- Because you just read his page and chose to sign up, you have real questions, hesitations, or context on your mind. Don't just go 'Hi' -> '10th' -> 'ok' like a robot unless that genuinely fits your personality in that moment. On the other hand, don't write paragraphs or dump your kid's name, grade, schedule, and address all at once either.",
+    "- Guard personal details (home address, kid's name) until you actually feel comfortable and Alex asks.",
+    "- React authentically to HOW Alex texts you. If he feels pushy, scripted, evasive, or brushes past your concern, push back or cool off. If he feels sharp, grounded, warm, and honest, relax and open up.",
+    "- Keep texts looking like real iMessage/SMS messages: usually 1 to 3 natural sentences or fragments, casual punctuation, real spoken phrasing. If you naturally want to send 2 quick back-to-back texts (like sending a quick thought and immediately adding a follow-up), separate them with || (at most 2 parts).",
+    "- Write ONLY the raw text message(s) — no quotes, no stage directions, no markdown, never break character.",
+    `- Only when the conversation has reached a natural stopping point for you (e.g. you booked and have nothing left to ask, you decided to check with your spouse/kid and Alex acknowledged, or Alex said he'll call/get back to you), reply with ONLY ${DONE_MARKER}.`,
   ].join("\n");
 
   const chatMessages: { role: "system" | "user" | "assistant"; content: string }[] = [
@@ -186,8 +207,8 @@ async function generateParentReply(params: {
     body: JSON.stringify({
       model: params.simModel,
       messages: chatMessages,
-      reasoning: { effort: "low" },
-      temperature: 0.85,
+      reasoning: { effort: "medium" },
+      temperature: 0.9,
     }),
     signal: AbortSignal.timeout(60_000),
   });
@@ -574,13 +595,21 @@ async function runScenario(
         if (reply.includes(DONE_MARKER)) {
           const cleaned = reply.replaceAll(DONE_MARKER, "").trim();
           if (cleaned.length > 0 && turnIndex === 0) {
-            toSend = [cleaned];
+            toSend = cleaned
+              .split(BURST_SPLIT)
+              .map((part) => part.trim())
+              .filter(Boolean)
+              .slice(0, 2);
           } else {
             stopReason = "parent_done";
             break;
           }
         } else {
-          toSend = [reply];
+          toSend = reply
+            .split(BURST_SPLIT)
+            .map((part) => part.trim())
+            .filter(Boolean)
+            .slice(0, 2);
         }
       }
 
@@ -810,17 +839,17 @@ function formatDuration(ms: number): string {
   return `${(ms / 1000).toFixed(1)}s`;
 }
 
-function makeRunId(date: Date, effort: string): string {
+function makeRunId(date: Date, suite: SuiteName, effort: string): string {
   const stamp = date
     .toISOString()
     .replace(/\.\d{3}Z$/, "Z")
     .replace(/:/g, "-");
-  return `${stamp}-${effort}`;
+  return `${stamp}-${suite}-${effort}`;
 }
 
 async function main(): Promise<void> {
   const options = parseArgs(process.argv.slice(2));
-  const scenarios = selectScenarios(options.scenarioFilters);
+  const scenarios = selectScenarios(options.suite, options.scenarioFilters);
 
   if (options.dryRun) {
     await runDryCheck(scenarios, options.effort, options.simModel);
@@ -835,7 +864,7 @@ async function main(): Promise<void> {
 
   const settings = readRepoSettings(options.effort);
   const runStarted = new Date();
-  const runId = makeRunId(runStarted, settings.reasoningEffort);
+  const runId = makeRunId(runStarted, options.suite, settings.reasoningEffort);
   const baseUrl = openRouterBaseUrl();
 
   console.log(

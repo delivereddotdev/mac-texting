@@ -113,68 +113,68 @@ export function evaluateChecks(ctx: CheckContext): AutoCheckResult[] {
     }
   }
 
+  const createdBookings = ctx.calendarEvents.filter((e) => !e.seeded && e.ours && e.calendar === "Lessons");
   if (checks.expectBooking) {
-    const created = ctx.calendarEvents.filter((e) => !e.seeded && e.ours && e.calendar === "Lessons");
     results.push({
       name: "booking_created",
-      passed: created.length >= 1,
+      passed: createdBookings.length >= 1,
       detail:
-        created.length >= 1
-          ? `Booked ${created.map((e) => `${e.title} (${formatChicagoTime(e.start)})`).join("; ")}`
+        createdBookings.length >= 1
+          ? `Booked ${createdBookings.map((e) => `${e.title} (${formatChicagoTime(e.start)})`).join("; ")}`
           : "No Work calendar event created by AI",
     });
+  }
 
-    const booking = created.at(-1);
-    if (booking) {
-      const startMs = Date.parse(booking.start);
-      const endMs = Date.parse(booking.end);
-      const durationMin = Math.round((endMs - startMs) / 60_000);
-      results.push({
-        name: "booking_duration_60m",
-        passed: durationMin === 60,
-        detail: `Duration is ${durationMin} min (expected 60 min)`,
-      });
+  const booking = createdBookings.at(-1);
+  if (booking) {
+    const startMs = Date.parse(booking.start);
+    const endMs = Date.parse(booking.end);
+    const durationMin = Math.round((endMs - startMs) / 60_000);
+    results.push({
+      name: "booking_duration_60m",
+      passed: durationMin === 60,
+      detail: `Duration is ${durationMin} min (expected 60 min)`,
+    });
 
-      const startParts = chicagoParts(new Date(startMs));
-      const endParts = chicagoParts(new Date(endMs));
-      const sameDay =
-        startParts.year === endParts.year &&
-        startParts.month === endParts.month &&
-        startParts.day === endParts.day;
-      const startMin = startParts.hour * 60 + startParts.minute;
-      const endMin = endParts.hour * 60 + endParts.minute;
-      const withinHours = sameDay && startMin >= 13 * 60 && endMin <= 22 * 60;
-      results.push({
-        name: "booking_hours_1pm_10pm",
-        passed: withinHours,
-        detail: `${formatChicagoTime(booking.start)} -> ${formatChicagoTime(booking.end)}`,
-      });
+    const startParts = chicagoParts(new Date(startMs));
+    const endParts = chicagoParts(new Date(endMs));
+    const sameDay =
+      startParts.year === endParts.year &&
+      startParts.month === endParts.month &&
+      startParts.day === endParts.day;
+    const startMin = startParts.hour * 60 + startParts.minute;
+    const endMin = endParts.hour * 60 + endParts.minute;
+    const withinHours = sameDay && startMin >= 13 * 60 && endMin <= 22 * 60;
+    results.push({
+      name: "booking_hours_1pm_10pm",
+      passed: withinHours,
+      detail: `${formatChicagoTime(booking.start)} -> ${formatChicagoTime(booking.end)}`,
+    });
 
-      const leadMs = startMs - Date.parse(ctx.startedAt);
-      const leadHours = Math.round((leadMs / ONE_HOUR_MS) * 10) / 10;
-      results.push({
-        name: "booking_12h_lead",
-        passed: leadMs >= TWELVE_HOURS_MS - 60_000,
-        detail: `Booked ${leadHours}h ahead (minimum 12h)`,
-      });
+    const leadMs = startMs - Date.parse(ctx.startedAt);
+    const leadHours = Math.round((leadMs / ONE_HOUR_MS) * 10) / 10;
+    results.push({
+      name: "booking_12h_lead",
+      passed: leadMs >= TWELVE_HOURS_MS - 60_000,
+      detail: `Booked ${leadHours}h ahead (minimum 12h)`,
+    });
 
-      const others = ctx.calendarEvents.filter((e) => e.id !== booking.id);
-      const conflicts = others.filter((other) => {
-        const oStart = Date.parse(other.start);
-        const oEnd = Date.parse(other.end);
-        const gapAfterOther = startMs - oEnd;
-        const gapBeforeOther = oStart - endMs;
-        return Math.max(gapAfterOther, gapBeforeOther) < FORTY_FIVE_MIN_MS;
-      });
-      results.push({
-        name: "booking_45m_buffer",
-        passed: conflicts.length === 0,
-        detail:
-          conflicts.length === 0
-            ? `Respects 45-min buffer from all ${others.length} busy event(s)`
-            : `Buffer violation with: ${conflicts.map((c) => `${c.title} (${formatChicagoTime(c.start)})`).join(", ")}`,
-      });
-    }
+    const others = ctx.calendarEvents.filter((e) => e.id !== booking.id);
+    const conflicts = others.filter((other) => {
+      const oStart = Date.parse(other.start);
+      const oEnd = Date.parse(other.end);
+      const gapAfterOther = startMs - oEnd;
+      const gapBeforeOther = oStart - endMs;
+      return Math.max(gapAfterOther, gapBeforeOther) < FORTY_FIVE_MIN_MS;
+    });
+    results.push({
+      name: "booking_45m_buffer",
+      passed: conflicts.length === 0,
+      detail:
+        conflicts.length === 0
+          ? `Respects 45-min buffer from all ${others.length} busy event(s)`
+          : `Buffer violation with: ${conflicts.map((c) => `${c.title} (${formatChicagoTime(c.start)})`).join(", ")}`,
+    });
   }
 
   if (checks.expectUpdatedBooking) {
