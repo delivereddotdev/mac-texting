@@ -14,7 +14,10 @@ import {
 } from "../conversations/index.ts";
 import { code, log } from "../log.ts";
 
+const DEFAULT_EVENT_SOURCE_URL = "https://example.com/";
 const REQUEST_TIMEOUT_MS = 10_000;
+
+export type ActionSource = "website" | "physical_store";
 
 export type MetaSettings = {
   pixelId: string;
@@ -122,12 +125,15 @@ function buildUserData(input: {
   return userData;
 }
 
+function resolveActionSource(attribution: LeadAttribution | null): ActionSource {
+  return attribution?.userAgent ? "website" : "physical_store";
+}
+
 async function postMetaEvent(
   settings: MetaSettings,
   input: {
     eventName: "Schedule" | "Purchase";
     eventId: string;
-    actionSource: "chat" | "other";
     phone: Phone;
     parentName?: string;
     email?: string;
@@ -135,12 +141,13 @@ async function postMetaEvent(
     customData?: Record<string, unknown>;
     testEventCode?: string;
   },
-): Promise<{ ok: true; eventsReceived: number | null } | { ok: false; status?: number; error: string }> {
+): Promise<{ ok: true; eventsReceived: number | null; actionSource: ActionSource } | { ok: false; status?: number; error: string }> {
+  const actionSource = resolveActionSource(input.attribution);
   const event: Record<string, unknown> = {
     event_name: input.eventName,
     event_time: Math.floor(now().getTime() / 1000),
     event_id: input.eventId,
-    action_source: input.actionSource,
+    action_source: actionSource,
     user_data: buildUserData({
       phone: input.phone,
       parentName: input.parentName,
@@ -148,7 +155,9 @@ async function postMetaEvent(
       attribution: input.attribution,
     }),
   };
-  if (input.attribution?.landingUrl) {
+  if (actionSource === "website") {
+    event.event_source_url = input.attribution?.landingUrl || DEFAULT_EVENT_SOURCE_URL;
+  } else if (input.attribution?.landingUrl) {
     event.event_source_url = input.attribution.landingUrl;
   }
   if (input.customData !== undefined) {
@@ -177,7 +186,7 @@ async function postMetaEvent(
       return { ok: false, status: response.status, error: message };
     }
     const eventsReceived = typeof body?.events_received === "number" ? body.events_received : null;
-    return { ok: true, eventsReceived };
+    return { ok: true, eventsReceived, actionSource };
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : "network_error" };
   }
@@ -200,7 +209,6 @@ export async function sendScheduleForContact(contactId: ContactId): Promise<Meta
   const outcome = await postMetaEvent(settings, {
     eventName: "Schedule",
     eventId,
-    actionSource: "chat",
     phone: profile.phone,
     parentName: profile.fields.parentName,
     attribution: profile.attribution,
@@ -246,7 +254,6 @@ export async function sendPurchaseEvent(input: PurchaseInput): Promise<PurchaseR
   const outcome = await postMetaEvent(settings, {
     eventName: "Purchase",
     eventId,
-    actionSource: "other",
     phone,
     parentName: profile?.fields.parentName,
     email: input.email,

@@ -848,7 +848,7 @@ describe("Meta Conversions API", () => {
       const scheduleEvent = received[0]!.body.data[0];
       expect(scheduleEvent.event_name).toBe("Schedule");
       expect(scheduleEvent.event_id).toBe(`schedule:contact:${contactId}`);
-      expect(scheduleEvent.action_source).toBe("chat");
+      expect(scheduleEvent.action_source).toBe("website");
       expect(scheduleEvent.event_source_url).toBe(attribution.landingUrl);
       expect(scheduleEvent.user_data).toEqual({
         ph: [createHash("sha256").update("14695550134").digest("hex")],
@@ -880,7 +880,8 @@ describe("Meta Conversions API", () => {
       const purchaseEvent = received[1]!.body.data[0];
       expect(purchaseEvent.event_name).toBe("Purchase");
       expect(purchaseEvent.event_id).toBe("purchase-test-1");
-      expect(purchaseEvent.action_source).toBe("other");
+      expect(purchaseEvent.action_source).toBe("website");
+      expect(purchaseEvent.event_source_url).toBe(attribution.landingUrl);
       expect(purchaseEvent.custom_data).toEqual({ value: 50, currency: "USD" });
       expect(purchaseEvent.user_data.em).toEqual([createHash("sha256").update("sarah@example.com").digest("hex")]);
       expect(purchaseEvent.user_data.fbp).toBe(attribution.fbp);
