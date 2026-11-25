@@ -795,7 +795,7 @@ describe("the phone app's API", () => {
 });
 
 describe("Meta Conversions API", () => {
-  test("booking sends Schedule once with stored attribution, and purchase endpoint sends Purchase", async () => {
+  test("lead intake sends Lead, booking sends Schedule once with stored attribution, and purchase endpoint sends Purchase", async () => {
     const received: { path: string; body: any }[] = [];
     const metaServer = Bun.serve({
       hostname: "127.0.0.1",
@@ -829,6 +829,24 @@ describe("Meta Conversions API", () => {
       expect(leadReply.status).toBe(200);
       const contactId = leadReply.body.contactId as number;
       await app.waitForTexts(PARENT, 1);
+      await app.waitForThread(contactId, "meta lead event recorded", (t) => eventsOf(t).includes("meta_event_sent"));
+
+      expect(received).toHaveLength(1);
+      expect(received[0]!.path).toBe("/123456789/events");
+      expect(received[0]!.body.access_token).toBe("meta-test-token");
+      const leadEvent = received[0]!.body.data[0];
+      expect(leadEvent.event_name).toBe("Lead");
+      expect(leadEvent.event_id).toBe("lead-event-99");
+      expect(leadEvent.action_source).toBe("website");
+      expect(leadEvent.event_source_url).toBe(attribution.landingUrl);
+      expect(leadEvent.user_data).toEqual({
+        ph: [createHash("sha256").update("14695550134").digest("hex")],
+        country: [createHash("sha256").update("us").digest("hex")],
+        fbp: attribution.fbp,
+        fbc: attribution.fbc,
+        client_ip_address: attribution.clientIp,
+        client_user_agent: attribution.userAgent,
+      });
 
       app.openai.planTurn([
         { call: "update_contact", args: { parentName: "Sarah Kim", childName: "Leo", childGrade: null, homeAddress: null, notes: null } },
@@ -840,12 +858,16 @@ describe("Meta Conversions API", () => {
       await app.waitForThread(contactId, "parent text stored", (t) => messagesOf(t).length === 2);
       app.advanceClock(6);
       await app.waitForTexts(PARENT, 2);
-      await app.waitForThread(contactId, "meta schedule event recorded", (t) => eventsOf(t).includes("meta_event_sent"));
+      await app.waitForThread(
+        contactId,
+        "meta schedule event recorded",
+        (t) => eventsOf(t).filter((kind) => kind === "meta_event_sent").length === 2,
+      );
 
-      expect(received).toHaveLength(1);
-      expect(received[0]!.path).toBe("/123456789/events");
-      expect(received[0]!.body.access_token).toBe("meta-test-token");
-      const scheduleEvent = received[0]!.body.data[0];
+      expect(received).toHaveLength(2);
+      expect(received[1]!.path).toBe("/123456789/events");
+      expect(received[1]!.body.access_token).toBe("meta-test-token");
+      const scheduleEvent = received[1]!.body.data[0];
       expect(scheduleEvent.event_name).toBe("Schedule");
       expect(scheduleEvent.event_id).toBe(`schedule:contact:${contactId}`);
       expect(scheduleEvent.action_source).toBe("website");
@@ -876,8 +898,8 @@ describe("Meta Conversions API", () => {
         matchedContact: true,
         hadAttribution: true,
       });
-      expect(received).toHaveLength(2);
-      const purchaseEvent = received[1]!.body.data[0];
+      expect(received).toHaveLength(3);
+      const purchaseEvent = received[2]!.body.data[0];
       expect(purchaseEvent.event_name).toBe("Purchase");
       expect(purchaseEvent.event_id).toBe("purchase-test-1");
       expect(purchaseEvent.action_source).toBe("website");

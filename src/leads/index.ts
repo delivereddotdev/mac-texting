@@ -10,6 +10,7 @@ import {
 } from "../conversations/index.ts";
 import { send } from "../imessage/index.ts";
 import { log } from "../log.ts";
+import { sendLeadForContact } from "../meta/index.ts";
 import { LeadQueue, readUpstashConfig, UpstashConfig } from "./queue.ts";
 import { makeLeadWorkerLayer, TextingBot } from "./worker.ts";
 
@@ -64,6 +65,7 @@ export function takeLead(lead: {
     attribution: lead.attribution ?? null,
   });
   log("lead_taken", { contact: taken.contactId, created: taken.created, firstMessage: taken.firstMessage !== null });
+  if (taken.created) void sendLeadForContact(taken.contactId).catch(() => undefined);
   const ticket = taken.firstMessage;
   if (ticket !== null) void send(() => ({ ticket }));
   return { contactId: taken.contactId, created: taken.created };

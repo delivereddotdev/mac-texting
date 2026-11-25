@@ -132,7 +132,7 @@ function resolveActionSource(attribution: LeadAttribution | null): ActionSource 
 async function postMetaEvent(
   settings: MetaSettings,
   input: {
-    eventName: "Schedule" | "Purchase";
+    eventName: "Lead" | "Schedule" | "Purchase";
     eventId: string;
     phone: Phone;
     parentName?: string;
@@ -190,6 +190,54 @@ async function postMetaEvent(
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : "network_error" };
   }
+}
+
+export async function sendLeadForContact(contactId: ContactId): Promise<MetaSendResult> {
+  const profile = contactMetaProfile(contactId);
+  if (profile === null) {
+    return { ok: false, reason: "contact_not_found" };
+  }
+  const eventId = profile.attribution?.eventId?.trim() || `lead:contact:${contactId}`;
+  if (hasMetaEventSent(contactId, "Lead")) {
+    return { ok: true, skipped: true, eventId };
+  }
+  const settings = readMetaConfig();
+  if (settings === null) {
+    log("meta_event_skipped", { contact: contactId, eventName: code("Lead"), reason: code("not_configured") });
+    return { ok: false, reason: "not_configured" };
+  }
+  const outcome = await postMetaEvent(settings, {
+    eventName: "Lead",
+    eventId,
+    phone: profile.phone,
+    parentName: profile.fields.parentName,
+    attribution: profile.attribution,
+  });
+  if (outcome.ok) {
+    log("meta_event_sent", {
+      contact: contactId,
+      eventName: code("Lead"),
+      hadAttribution: profile.attribution !== null,
+      eventsReceived: outcome.eventsReceived,
+    });
+    recordMetaEvent(contactId, true, "Sent Meta Lead event.", {
+      eventName: "Lead",
+      eventId,
+      eventsReceived: outcome.eventsReceived,
+    });
+    return { ok: true, eventId, ...(outcome.eventsReceived === null ? {} : { eventsReceived: outcome.eventsReceived }) };
+  }
+  log("meta_event_failed", {
+    contact: contactId,
+    eventName: code("Lead"),
+    status: outcome.status ?? null,
+  });
+  recordMetaEvent(contactId, false, "Could not send Meta Lead event.", {
+    eventName: "Lead",
+    eventId,
+    status: outcome.status ?? null,
+  });
+  return { ok: false, reason: "request_failed", status: outcome.status, error: outcome.error };
 }
 
 export async function sendScheduleForContact(contactId: ContactId): Promise<MetaSendResult> {
