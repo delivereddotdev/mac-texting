@@ -54,11 +54,11 @@ const UtmBody = z.object({
 });
 const AttributionBody = z.object({
   eventId: z.string().max(200).optional(),
-  fbp: z.string().max(200).optional(),
-  fbc: z.string().max(200).optional(),
-  fbclid: z.string().max(200).optional(),
+  fbp: z.string().max(1024).optional(),
+  fbc: z.string().max(1024).optional(),
+  fbclid: z.string().max(1024).optional(),
   utm: UtmBody.optional(),
-  landingUrl: z.string().max(512).optional(),
+  landingUrl: z.string().max(2048).optional(),
   clientIp: z.string().max(200).optional(),
   userAgent: z.string().max(512).optional(),
 });
