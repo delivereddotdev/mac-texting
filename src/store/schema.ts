@@ -160,16 +160,22 @@ export const SCHEMA = `
     INSERT INTO sync_outbox (entity, entity_id) VALUES ('contact', CAST(NEW.contact_id AS TEXT));
   END;
 
+  CREATE TRIGGER IF NOT EXISTS trg_outbox_calendar_del
+  AFTER DELETE ON calendar_events
+  BEGIN
+    INSERT INTO sync_outbox (entity, entity_id) VALUES ('contact', CAST(OLD.contact_id AS TEXT));
+  END;
+
   CREATE TRIGGER IF NOT EXISTS trg_outbox_settings_ins
   AFTER INSERT ON settings
-  WHEN NEW.key = 'reply_mode'
+  WHEN NEW.key IN ('reply_mode', 'messages_send')
   BEGIN
     INSERT INTO sync_outbox (entity, entity_id) VALUES ('status', 'mini');
   END;
 
   CREATE TRIGGER IF NOT EXISTS trg_outbox_settings_upd
   AFTER UPDATE ON settings
-  WHEN NEW.key = 'reply_mode'
+  WHEN NEW.key IN ('reply_mode', 'messages_send')
   BEGIN
     INSERT INTO sync_outbox (entity, entity_id) VALUES ('status', 'mini');
   END;

@@ -11,6 +11,7 @@ import { db, inTransaction, readSetting, writeSetting } from "../store/index.ts"
 
 const REQUEST_TIMEOUT_MS = 10_000;
 const BATCH_LIMIT = 150;
+const STATUS_HEARTBEAT_MS = 60_000;
 const BACKOFF_MS = [2_000, 5_000, 15_000, 60_000] as const;
 
 export type OpsSyncConfig = {
@@ -33,6 +34,7 @@ type ContactSnapshotRow = {
   held_by_operator: number;
   closed_at: string | null;
   lesson_at: string | null;
+  has_calendar_event: number;
   last_activity_at: string;
 };
 
@@ -62,6 +64,9 @@ type EventSnapshotRow = {
 let inFlight: Promise<boolean> | null = null;
 let failureCount = 0;
 let nextAllowedAt = 0;
+let cachedConfig: OpsSyncConfig | null | undefined = undefined;
+let lastStatusKey: string | null = null;
+let lastStatusPushedAt = 0;
 
 function readVarFromFile(file: string, name: string): string | null {
   if (!existsSync(file)) return null;
@@ -75,12 +80,16 @@ function readVarFromFile(file: string, name: string): string | null {
 }
 
 export function readOpsSyncConfig(): OpsSyncConfig | null {
+  if (cachedConfig !== undefined) return cachedConfig;
   const url = config().opsUrl;
-  if (!url) return null;
+  if (!url) {
+    cachedConfig = null;
+    return null;
+  }
   const apiKey =
     process.env.OPS_API_KEY?.trim() || readVarFromFile(config().secretsFile, "OPS_API_KEY");
-  if (!apiKey) return null;
-  return { url, apiKey };
+  cachedConfig = apiKey ? { url, apiKey } : null;
+  return cachedConfig;
 }
 
 export function seedOpsOutboxIfNeeded(): void {
@@ -143,17 +152,18 @@ function currentStatusSnapshot() {
   };
 }
 
-function buildBatch(rows: OutboxRow[]) {
+function statusFingerprint(status: { replyMode: ReplyMode; health: Record<string, unknown> }): string {
+  return JSON.stringify({ replyMode: status.replyMode, health: status.health });
+}
+
+function buildBatch(rows: OutboxRow[], maxSeq: number) {
   const conn = db();
   const contactIds = new Set<number>();
   const messageIds = new Set<number>();
   const eventIds = new Set<number>();
-  let includeStatus = false;
 
   for (const row of rows) {
-    if (row.entity === "status") {
-      includeStatus = true;
-    } else if (row.entity === "contact") {
+    if (row.entity === "contact") {
       const id = Number(row.entity_id);
       if (Number.isSafeInteger(id) && id > 0) contactIds.add(id);
     } else if (row.entity === "message") {
@@ -168,12 +178,13 @@ function buildBatch(rows: OutboxRow[]) {
   const threads = [...contactIds]
     .map((id) =>
       conn
-        .query<ContactSnapshotRow, [number, number, number, number]>(
+        .query<ContactSnapshotRow, [number, number, number, number, number]>(
           `SELECT c.id, c.phone, c.site_language, c.fields, c.reply_mode_override,
                   c.held_by_operator, c.closed_at,
                   (SELECT ce.start FROM calendar_events ce
                     WHERE ce.contact_id = ? AND ce.deleted_at IS NULL
                     ORDER BY ce.created_at DESC LIMIT 1) AS lesson_at,
+                  EXISTS (SELECT 1 FROM calendar_events ce2 WHERE ce2.contact_id = ?) AS has_calendar_event,
                   max(
                     coalesce((SELECT max(at) FROM messages WHERE contact_id = ?), ''),
                     coalesce((SELECT max(at) FROM events WHERE contact_id = ?), ''),
@@ -181,7 +192,7 @@ function buildBatch(rows: OutboxRow[]) {
                   ) AS last_activity_at
            FROM contacts c WHERE c.id = ?`,
         )
-        .get(id, id, id, id),
+        .get(id, id, id, id, id),
     )
     .filter((row): row is ContactSnapshotRow => row !== null)
     .map((row) => ({
@@ -192,8 +203,7 @@ function buildBatch(rows: OutboxRow[]) {
       heldByOperator: row.held_by_operator === 1,
       closed: row.closed_at !== null,
       aiFields: parseFields(row.fields),
-      lessonAt: row.lesson_at,
-      lessonSynced: true,
+      ...(row.has_calendar_event === 1 ? { lessonAt: row.lesson_at, lessonSynced: true } : { lessonSynced: false }),
       lastActivityAt: row.last_activity_at,
     }));
 
@@ -246,9 +256,12 @@ function buildBatch(rows: OutboxRow[]) {
       data: parseEventData(row.data),
     }));
 
+  const status = currentStatusSnapshot();
+
   return {
     v: 1 as const,
-    ...(includeStatus ? { status: currentStatusSnapshot() } : {}),
+    syncSeq: maxSeq,
+    status,
     threads,
     messages,
     events,
@@ -262,16 +275,27 @@ export async function flushOpsSync(options?: { readonly force?: boolean }): Prom
   if (!options?.force && Date.now() < nextAllowedAt) return false;
   if (inFlight !== null) return inFlight;
 
-  inFlight = (async () => {
-    try {
-      seedOpsOutboxIfNeeded();
-      const rows = db()
-        .query<OutboxRow, [number]>("SELECT seq, entity, entity_id FROM sync_outbox ORDER BY seq ASC LIMIT ?")
-        .all(BATCH_LIMIT);
-      if (rows.length === 0) return true;
+  seedOpsOutboxIfNeeded();
+  let rows = db()
+    .query<OutboxRow, [number]>("SELECT seq, entity, entity_id FROM sync_outbox ORDER BY seq ASC LIMIT ?")
+    .all(BATCH_LIMIT);
 
+  if (rows.length === 0) {
+    const status = currentStatusSnapshot();
+    const key = statusFingerprint(status);
+    const heartbeatDue = Date.now() - lastStatusPushedAt >= STATUS_HEARTBEAT_MS;
+    if (key === lastStatusKey && !heartbeatDue) return true;
+    db().run("INSERT INTO sync_outbox (entity, entity_id) VALUES ('status', 'mini')");
+    rows = db()
+      .query<OutboxRow, [number]>("SELECT seq, entity, entity_id FROM sync_outbox ORDER BY seq ASC LIMIT ?")
+      .all(BATCH_LIMIT);
+    if (rows.length === 0) return true;
+  }
+
+  const task = (async () => {
+    try {
       const maxSeq = rows[rows.length - 1]!.seq;
-      const batch = buildBatch(rows);
+      const batch = buildBatch(rows, maxSeq);
 
       const response = await fetch(`${settings.url}/api/texting/sync`, {
         method: "POST",
@@ -292,6 +316,8 @@ export async function flushOpsSync(options?: { readonly force?: boolean }): Prom
       }
 
       db().run("DELETE FROM sync_outbox WHERE seq <= ?", [maxSeq]);
+      lastStatusKey = statusFingerprint(batch.status);
+      lastStatusPushedAt = Date.now();
       failureCount = 0;
       nextAllowedAt = 0;
       return true;
@@ -304,12 +330,15 @@ export async function flushOpsSync(options?: { readonly force?: boolean }): Prom
         attempts: failureCount,
       });
       return false;
-    } finally {
-      inFlight = null;
     }
   })();
 
-  return inFlight;
+  inFlight = task;
+  void task.finally(() => {
+    if (inFlight === task) inFlight = null;
+  });
+
+  return task;
 }
 
 export async function stopOpsSync(): Promise<void> {
@@ -322,6 +351,9 @@ export function resetOpsSyncState(): void {
   inFlight = null;
   failureCount = 0;
   nextAllowedAt = 0;
+  cachedConfig = undefined;
+  lastStatusKey = null;
+  lastStatusPushedAt = 0;
 }
 
 export function pendingOutboxCount(): number {
