@@ -51,6 +51,8 @@ export async function startTestService(
   delete process.env.META_CAPI_ACCESS_TOKEN;
   delete process.env.META_CAPI_BASE_URL;
   delete process.env.META_PIXEL_ID;
+  delete process.env.TEXTING_OPS_URL;
+  delete process.env.OPS_API_KEY;
   if (world.meta) {
     process.env.META_CAPI_BASE_URL = world.meta.baseUrl;
     process.env.META_CAPI_ACCESS_TOKEN = world.meta.accessToken;

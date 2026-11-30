@@ -99,4 +99,84 @@ export const SCHEMA = `
     item       TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS ai_items_by_contact ON ai_items (contact_id, id);
+
+  CREATE TABLE IF NOT EXISTS sync_outbox (
+    seq       INTEGER PRIMARY KEY AUTOINCREMENT,
+    entity    TEXT NOT NULL,
+    entity_id TEXT NOT NULL
+  );
+
+  CREATE TRIGGER IF NOT EXISTS trg_outbox_contacts_ins
+  AFTER INSERT ON contacts
+  BEGIN
+    INSERT INTO sync_outbox (entity, entity_id) VALUES ('contact', CAST(NEW.id AS TEXT));
+  END;
+
+  CREATE TRIGGER IF NOT EXISTS trg_outbox_contacts_upd
+  AFTER UPDATE OF phone, site_language, fields, reply_mode_override, held_by_operator, closed_at ON contacts
+  BEGIN
+    INSERT INTO sync_outbox (entity, entity_id) VALUES ('contact', CAST(NEW.id AS TEXT));
+  END;
+
+  CREATE TRIGGER IF NOT EXISTS trg_outbox_messages_ins
+  AFTER INSERT ON messages
+  BEGIN
+    INSERT INTO sync_outbox (entity, entity_id) VALUES ('message', CAST(NEW.id AS TEXT));
+  END;
+
+  CREATE TRIGGER IF NOT EXISTS trg_outbox_messages_upd
+  AFTER UPDATE OF text, delivery, failure, has_attachments ON messages
+  BEGIN
+    INSERT INTO sync_outbox (entity, entity_id) VALUES ('message', CAST(NEW.id AS TEXT));
+  END;
+
+  CREATE TRIGGER IF NOT EXISTS trg_outbox_send_attempts_ins
+  AFTER INSERT ON send_attempts
+  BEGIN
+    INSERT INTO sync_outbox (entity, entity_id) VALUES ('message', CAST(NEW.message_id AS TEXT));
+  END;
+
+  CREATE TRIGGER IF NOT EXISTS trg_outbox_send_attempts_upd
+  AFTER UPDATE ON send_attempts
+  BEGIN
+    INSERT INTO sync_outbox (entity, entity_id) VALUES ('message', CAST(NEW.message_id AS TEXT));
+  END;
+
+  CREATE TRIGGER IF NOT EXISTS trg_outbox_events_ins
+  AFTER INSERT ON events
+  BEGIN
+    INSERT INTO sync_outbox (entity, entity_id) VALUES ('event', CAST(NEW.id AS TEXT));
+  END;
+
+  CREATE TRIGGER IF NOT EXISTS trg_outbox_calendar_ins
+  AFTER INSERT ON calendar_events
+  BEGIN
+    INSERT INTO sync_outbox (entity, entity_id) VALUES ('contact', CAST(NEW.contact_id AS TEXT));
+  END;
+
+  CREATE TRIGGER IF NOT EXISTS trg_outbox_calendar_upd
+  AFTER UPDATE ON calendar_events
+  BEGIN
+    INSERT INTO sync_outbox (entity, entity_id) VALUES ('contact', CAST(NEW.contact_id AS TEXT));
+  END;
+
+  CREATE TRIGGER IF NOT EXISTS trg_outbox_calendar_del
+  AFTER DELETE ON calendar_events
+  BEGIN
+    INSERT INTO sync_outbox (entity, entity_id) VALUES ('contact', CAST(OLD.contact_id AS TEXT));
+  END;
+
+  CREATE TRIGGER IF NOT EXISTS trg_outbox_settings_ins
+  AFTER INSERT ON settings
+  WHEN NEW.key IN ('reply_mode', 'messages_send')
+  BEGIN
+    INSERT INTO sync_outbox (entity, entity_id) VALUES ('status', 'mini');
+  END;
+
+  CREATE TRIGGER IF NOT EXISTS trg_outbox_settings_upd
+  AFTER UPDATE ON settings
+  WHEN NEW.key IN ('reply_mode', 'messages_send')
+  BEGIN
+    INSERT INTO sync_outbox (entity, entity_id) VALUES ('status', 'mini');
+  END;
 `;
