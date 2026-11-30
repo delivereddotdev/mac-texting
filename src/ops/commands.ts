@@ -122,6 +122,13 @@ export async function applyQueuedCommand(rawJson: string): Promise<CommandApplyO
       email: cmd.email,
       eventId: cmd.eventId,
     });
+    if (!result.ok && result.reason === "request_failed") {
+      const permanentClientError =
+        result.status !== undefined && result.status >= 400 && result.status < 500 && result.status !== 429;
+      if (!permanentClientError) {
+        throw new Error(result.error ?? `meta_http_${result.status ?? "network"}`);
+      }
+    }
     const outcome = inTransaction((): "duplicate" | "applied" | "rejected" => {
       if (hasAppliedCommand(cmd.id)) return "duplicate";
       if (result.ok) {

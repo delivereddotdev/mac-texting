@@ -104,15 +104,15 @@ export const processNext = Effect.fn("leads.processNext")(function* (): Effect.f
 });
 
 export const processNextCommand = Effect.fn("leads.processNextCommand")(function* (): Effect.fn.Return<
-  boolean,
+  "done" | "empty" | "requeued",
   QueueError,
   LeadQueue | TextingBot
 > {
   const queue = yield* LeadQueue;
   const bot = yield* TextingBot;
-  if (bot.applyCommand === undefined) return false;
+  if (bot.applyCommand === undefined) return "empty";
   const maybeRaw = yield* queue.claimNextCommand;
-  if (Option.isNone(maybeRaw)) return false;
+  if (Option.isNone(maybeRaw)) return "empty";
   const raw = maybeRaw.value;
   const outcome = yield* bot.applyCommand(raw).pipe(
     Effect.retry(handoffRetrySchedule),
@@ -121,24 +121,30 @@ export const processNextCommand = Effect.fn("leads.processNextCommand")(function
   );
   if (outcome === "ok") {
     yield* queue.ackCommand(raw);
-    return true;
+    return "done";
   }
   if (outcome.retryable) {
     log("ops_command_requeued", { code: code(outcome.reason) });
     yield* queue.requeueCommand(raw);
-    return false;
+    return "requeued";
   }
   log("ops_command_dropped", { code: code(outcome.reason) });
   yield* queue.ackCommand(raw);
-  return true;
+  return "done";
 });
 
-export const drainCommands: Effect.Effect<number, QueueError, LeadQueue | TextingBot> = Effect.gen(function* () {
+export const drainCommands: Effect.Effect<
+  { readonly count: number; readonly requeued: boolean },
+  QueueError,
+  LeadQueue | TextingBot
+> = Effect.gen(function* () {
   let count = 0;
-  while (yield* processNextCommand()) {
+  while (true) {
+    const step = yield* processNextCommand();
+    if (step === "empty") return { count, requeued: false };
+    if (step === "requeued") return { count, requeued: true };
     count += 1;
   }
-  return count;
 }).pipe(Effect.retry(queueRetrySchedule));
 
 export const drainQueue = processNext().pipe(
@@ -170,9 +176,11 @@ export const runPollCycle = (recovered: Ref.Ref<boolean>, observer?: PollObserve
     const hasWork =
       recoveredWork > 0 || (yield* queue.hasPendingWork.pipe(Effect.retry(queueRetrySchedule)));
     if (hasWork) {
-      const commandsRan = yield* drainCommands;
-      if (commandsRan > 0) observer?.onCommandsDrained?.(commandsRan);
-      yield* drainQueue;
+      const drained = yield* drainCommands;
+      if (drained.count > 0) observer?.onCommandsDrained?.(drained.count);
+      if (!drained.requeued) {
+        yield* drainQueue;
+      }
     }
     observer?.onHealthy?.();
     observer?.onFirstCycleSettled?.();

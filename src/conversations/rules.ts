@@ -146,11 +146,9 @@ export function handOffToOperator(contactId: ContactId, reason: string): void {
 export function handBack(contactId: number): Thread | null {
   inTransaction(() => {
     const contact = contactRow(contactId);
-    if (contact === null) return;
-    if (contact.held_by_operator === 1) {
-      db().run("UPDATE contacts SET held_by_operator = 0 WHERE id = ?", [contactId]);
-      addEvent(contact.id, "handed_back", "Alex handed this thread back to the AI.");
-    }
+    if (contact === null || contact.held_by_operator !== 1) return;
+    db().run("UPDATE contacts SET held_by_operator = 0 WHERE id = ?", [contactId]);
+    addEvent(contact.id, "handed_back", "Alex handed this thread back to the AI.");
     const after = contactRow(contactId);
     if (after === null || !aiMayAct(after) || !latestTextIsParents(contact.id)) return;
     db().run("UPDATE contacts SET turn_due_at = ?, turn_tries = 0 WHERE id = ?", [nowIso(), contactId]);

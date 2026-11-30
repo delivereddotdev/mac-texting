@@ -232,7 +232,7 @@ export class LeadQueue extends Context.Service<
       });
 
       const requeueCommand = Effect.fn("LeadQueue.requeueCommand")(function* (raw: string) {
-        yield* command(["RPUSH", COMMANDS_LIST, raw]);
+        yield* command(["LPUSH", COMMANDS_LIST, raw]);
         yield* command(["LREM", COMMANDS_PROCESSING_LIST, "1", raw]);
       });
 

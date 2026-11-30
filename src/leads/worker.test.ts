@@ -66,7 +66,7 @@ function makeMemoryQueue(initial: Lead[]) {
         Effect.sync(() => {
           const index = commandsProcessing.indexOf(raw);
           if (index >= 0) commandsProcessing.splice(index, 1);
-          commands.push(raw);
+          commands.unshift(raw);
         }),
       recoverStaleCommands: Effect.sync(() => {
         let count = 0;
@@ -144,6 +144,9 @@ function startFakeUpstash(seed: {
         case "HSET":
           leads.set(args[1]!, args[2]!);
           return Response.json({ result: 0 });
+        case "LPUSH":
+          listByName(args[0]!).unshift(args[1]!);
+          return Response.json({ result: listByName(args[0]!).length });
         case "RPUSH":
           listByName(args[0]!).push(args[1]!);
           return Response.json({ result: listByName(args[0]!).length });
