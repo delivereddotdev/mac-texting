@@ -171,9 +171,10 @@ async function attemptPendingPurchase(
   })();
 
   activePurchaseAttempts.add(attempt);
-  void attempt.finally(() => {
+  const cleanupAttempt = () => {
     activePurchaseAttempts.delete(attempt);
-  });
+  };
+  void attempt.then(cleanupAttempt, cleanupAttempt);
   return attempt;
 }
 
@@ -273,12 +274,21 @@ export async function applyQueuedCommand(rawJson: string): Promise<CommandApplyO
 export async function retryPendingPurchases(): Promise<number> {
   if (purchasesStopping) return 0;
   if (purchaseRetryInFlight !== null) return purchaseRetryInFlight;
-  const due = db()
-    .query<PendingPurchaseRow, [string]>(
-      "SELECT * FROM pending_purchases WHERE next_try_at <= ? ORDER BY next_try_at ASC LIMIT 5",
-    )
-    .all(nowIso())
-    .filter((row) => !inFlightPurchaseIds.has(row.id));
+
+  let due: PendingPurchaseRow[];
+  try {
+    due = db()
+      .query<PendingPurchaseRow, [string]>(
+        "SELECT * FROM pending_purchases WHERE next_try_at <= ? ORDER BY next_try_at ASC LIMIT 5",
+      )
+      .all(nowIso())
+      .filter((row) => !inFlightPurchaseIds.has(row.id));
+  } catch (error) {
+    log("ops_purchase_retry_failed", {
+      code: code(error instanceof Error ? error.name : "error"),
+    });
+    return 0;
+  }
   if (due.length === 0) return 0;
 
   const task = (async () => {
@@ -286,17 +296,24 @@ export async function retryPendingPurchases(): Promise<number> {
     for (const row of due) {
       if (purchasesStopping) break;
       if (inFlightPurchaseIds.has(row.id)) continue;
-      const outcome = await attemptPendingPurchase(row);
-      log("ops_command_settled", { kind: code("send_purchase"), outcome: code(outcome) });
-      if (outcome !== "deferred") settled += 1;
+      try {
+        const outcome = await attemptPendingPurchase(row);
+        log("ops_command_settled", { kind: code("send_purchase"), outcome: code(outcome) });
+        if (outcome !== "deferred") settled += 1;
+      } catch (error) {
+        log("ops_purchase_retry_failed", {
+          code: code(error instanceof Error ? error.name : "error"),
+        });
+      }
     }
     return settled;
   })();
 
   purchaseRetryInFlight = task;
-  void task.finally(() => {
+  const cleanupTask = () => {
     if (purchaseRetryInFlight === task) purchaseRetryInFlight = null;
-  });
+  };
+  void task.then(cleanupTask, cleanupTask);
   return task;
 }
 
