@@ -82,6 +82,9 @@ export type CommandApplyOutcome =
   | "malformed";
 
 let purchaseRetryInFlight: Promise<number> | null = null;
+let purchasesStopping = false;
+const inFlightPurchaseIds = new Set<string>();
+const activePurchaseAttempts = new Set<Promise<unknown>>();
 
 function hasAppliedCommand(id: string): boolean {
   const row = db().query<{ id: string }, [string]>("SELECT id FROM applied_commands WHERE id = ?").get(id);
@@ -105,54 +108,73 @@ function isPermanentPurchaseError(result: Exclude<PurchaseResult, { ok: true }>)
 async function attemptPendingPurchase(
   row: PendingPurchaseRow,
 ): Promise<"applied" | "duplicate" | "expired" | "rejected" | "deferred"> {
-  if (hasAppliedCommand(row.id)) {
-    db().run("DELETE FROM pending_purchases WHERE id = ?", [row.id]);
-    return "duplicate";
+  if (purchasesStopping || inFlightPurchaseIds.has(row.id)) {
+    return "deferred";
   }
 
-  const issuedMs = Date.parse(row.issued_at);
-  if (Number.isNaN(issuedMs) || now().getTime() - issuedMs > PURCHASE_TTL_MS) {
-    return inTransaction((): "duplicate" | "expired" => {
-      db().run("DELETE FROM pending_purchases WHERE id = ?", [row.id]);
-      if (hasAppliedCommand(row.id)) return "duplicate";
-      recordAppliedCommand(row.id, "expired", "command_expired");
-      return "expired";
-    });
-  }
+  inFlightPurchaseIds.add(row.id);
+  const attempt = (async (): Promise<
+    "applied" | "duplicate" | "expired" | "rejected" | "deferred"
+  > => {
+    try {
+      if (hasAppliedCommand(row.id)) {
+        db().run("DELETE FROM pending_purchases WHERE id = ?", [row.id]);
+        return "duplicate";
+      }
 
-  const result = await sendPurchaseEvent({
-    phone: row.phone,
-    value: row.value,
-    currency: row.currency,
-    ...(row.email ? { email: row.email } : {}),
-    eventId: row.event_id,
+      const issuedMs = Date.parse(row.issued_at);
+      if (Number.isNaN(issuedMs) || now().getTime() - issuedMs > PURCHASE_TTL_MS) {
+        return inTransaction((): "duplicate" | "expired" => {
+          db().run("DELETE FROM pending_purchases WHERE id = ?", [row.id]);
+          if (hasAppliedCommand(row.id)) return "duplicate";
+          recordAppliedCommand(row.id, "expired", "command_expired");
+          return "expired";
+        });
+      }
+
+      const result = await sendPurchaseEvent({
+        phone: row.phone,
+        value: row.value,
+        currency: row.currency,
+        ...(row.email ? { email: row.email } : {}),
+        eventId: row.event_id,
+      });
+
+      if (result.ok) {
+        return inTransaction((): "duplicate" | "applied" => {
+          db().run("DELETE FROM pending_purchases WHERE id = ?", [row.id]);
+          if (hasAppliedCommand(row.id)) return "duplicate";
+          recordAppliedCommand(row.id, "applied", null);
+          return "applied";
+        });
+      }
+
+      if (isPermanentPurchaseError(result)) {
+        return inTransaction((): "duplicate" | "rejected" => {
+          db().run("DELETE FROM pending_purchases WHERE id = ?", [row.id]);
+          if (hasAppliedCommand(row.id)) return "duplicate";
+          recordAppliedCommand(row.id, "rejected", result.reason);
+          return "rejected";
+        });
+      }
+
+      const delaySeconds =
+        PURCHASE_BACKOFF_SECONDS[Math.min(row.attempts, PURCHASE_BACKOFF_SECONDS.length - 1)]!;
+      db().run(
+        "UPDATE pending_purchases SET attempts = attempts + 1, next_try_at = ? WHERE id = ?",
+        [isoAfterSeconds(delaySeconds), row.id],
+      );
+      return "deferred";
+    } finally {
+      inFlightPurchaseIds.delete(row.id);
+    }
+  })();
+
+  activePurchaseAttempts.add(attempt);
+  void attempt.finally(() => {
+    activePurchaseAttempts.delete(attempt);
   });
-
-  if (result.ok) {
-    return inTransaction((): "duplicate" | "applied" => {
-      db().run("DELETE FROM pending_purchases WHERE id = ?", [row.id]);
-      if (hasAppliedCommand(row.id)) return "duplicate";
-      recordAppliedCommand(row.id, "applied", null);
-      return "applied";
-    });
-  }
-
-  if (isPermanentPurchaseError(result)) {
-    return inTransaction((): "duplicate" | "rejected" => {
-      db().run("DELETE FROM pending_purchases WHERE id = ?", [row.id]);
-      if (hasAppliedCommand(row.id)) return "duplicate";
-      recordAppliedCommand(row.id, "rejected", result.reason);
-      return "rejected";
-    });
-  }
-
-  const delaySeconds =
-    PURCHASE_BACKOFF_SECONDS[Math.min(row.attempts, PURCHASE_BACKOFF_SECONDS.length - 1)]!;
-  db().run("UPDATE pending_purchases SET attempts = attempts + 1, next_try_at = ? WHERE id = ?", [
-    isoAfterSeconds(delaySeconds),
-    row.id,
-  ]);
-  return "deferred";
+  return attempt;
 }
 
 export async function applyQueuedCommand(rawJson: string): Promise<CommandApplyOutcome> {
@@ -249,17 +271,21 @@ export async function applyQueuedCommand(rawJson: string): Promise<CommandApplyO
 }
 
 export async function retryPendingPurchases(): Promise<number> {
+  if (purchasesStopping) return 0;
   if (purchaseRetryInFlight !== null) return purchaseRetryInFlight;
   const due = db()
     .query<PendingPurchaseRow, [string]>(
       "SELECT * FROM pending_purchases WHERE next_try_at <= ? ORDER BY next_try_at ASC LIMIT 5",
     )
-    .all(nowIso());
+    .all(nowIso())
+    .filter((row) => !inFlightPurchaseIds.has(row.id));
   if (due.length === 0) return 0;
 
   const task = (async () => {
     let settled = 0;
     for (const row of due) {
+      if (purchasesStopping) break;
+      if (inFlightPurchaseIds.has(row.id)) continue;
       const outcome = await attemptPendingPurchase(row);
       log("ops_command_settled", { kind: code("send_purchase"), outcome: code(outcome) });
       if (outcome !== "deferred") settled += 1;
@@ -275,7 +301,15 @@ export async function retryPendingPurchases(): Promise<number> {
 }
 
 export async function stopPendingPurchases(): Promise<void> {
-  if (purchaseRetryInFlight !== null) {
-    await purchaseRetryInFlight.catch(() => undefined);
+  purchasesStopping = true;
+  try {
+    if (purchaseRetryInFlight !== null) {
+      await purchaseRetryInFlight.catch(() => undefined);
+    }
+    while (activePurchaseAttempts.size > 0) {
+      await Promise.allSettled([...activePurchaseAttempts]);
+    }
+  } finally {
+    purchasesStopping = false;
   }
 }
