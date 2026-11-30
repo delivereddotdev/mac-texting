@@ -28,6 +28,7 @@ const Environment = z.object({
   OPENROUTER_BASE_URL: z.url().optional(),
   META_CAPI_BASE_URL: z.url().optional(),
   META_PIXEL_ID: required.optional(),
+  TEXTING_OPS_URL: z.url().optional(),
 });
 
 export type Config = {
@@ -44,6 +45,7 @@ export type Config = {
   openrouterBaseUrl: string;
   metaCapiBaseUrl: string;
   metaPixelId: string;
+  opsUrl: string | undefined;
 };
 
 let loaded: Config | null = null;
@@ -77,6 +79,7 @@ export function loadConfig(): Config {
     openrouterBaseUrl: (env.OPENROUTER_BASE_URL ?? "https://openrouter.ai/api/v1").replace(/\/+$/, ""),
     metaCapiBaseUrl: (env.META_CAPI_BASE_URL ?? "https://graph.facebook.com/v22.0").replace(/\/+$/, ""),
     metaPixelId: env.META_PIXEL_ID ?? "123456789",
+    opsUrl: env.TEXTING_OPS_URL ? env.TEXTING_OPS_URL.replace(/\/+$/, "") : undefined,
   };
   return loaded;
 }
