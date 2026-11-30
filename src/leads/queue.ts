@@ -10,6 +10,8 @@ import { attributionFromRecord, Lead, LeadRecordFromJson, QueueError } from "./d
 const LEADS_HASH = "leads";
 const PENDING_LIST = "pending";
 const PROCESSING_LIST = "processing";
+const COMMANDS_LIST = "texting:commands";
+const COMMANDS_PROCESSING_LIST = "texting:commands:processing";
 const REQUEST_TIMEOUT = "10 seconds";
 
 const UpstashReply = Schema.Struct({
@@ -20,6 +22,7 @@ const UpstashReply = Schema.Struct({
 const decodeUpstashReply = Schema.decodeUnknownEffect(UpstashReply);
 const decodeLeadRecord = Schema.decodeUnknownEffect(LeadRecordFromJson);
 const decodeOptionalString = Schema.decodeUnknownEffect(Schema.NullOr(Schema.String));
+const decodeNumber = Schema.decodeUnknownEffect(Schema.Number);
 
 export type UpstashSettings = {
   readonly url: string;
@@ -74,10 +77,15 @@ export function readUpstashConfig(): UpstashSettings | null {
 export class LeadQueue extends Context.Service<
   LeadQueue,
   {
+    readonly hasPendingWork: Effect.Effect<boolean, QueueError>;
     readonly claimNext: Effect.Effect<Option.Option<Lead>, QueueError>;
     readonly ack: (phone: string) => Effect.Effect<void, QueueError>;
     readonly requeue: (phone: string) => Effect.Effect<void, QueueError>;
     readonly recoverStale: Effect.Effect<number, QueueError>;
+    readonly claimNextCommand: Effect.Effect<Option.Option<string>, QueueError>;
+    readonly ackCommand: (raw: string) => Effect.Effect<void, QueueError>;
+    readonly requeueCommand: (raw: string) => Effect.Effect<void, QueueError>;
+    readonly recoverStaleCommands: Effect.Effect<number, QueueError>;
     readonly ping: Effect.Effect<void, QueueError>;
   }
 >()("mac-texting/leads/LeadQueue") {
@@ -124,6 +132,20 @@ export class LeadQueue extends Context.Service<
         return yield* decodeOptionalString(raw).pipe(
           Effect.mapError((cause) => new QueueError({ message: "Redis reply was not a string", cause })),
         );
+      });
+
+      const numberCommand = Effect.fn("LeadQueue.numberCommand")(function* (
+        args: ReadonlyArray<string>,
+      ): Effect.fn.Return<number, QueueError> {
+        const raw = yield* command(args);
+        return yield* decodeNumber(raw).pipe(
+          Effect.mapError((cause) => new QueueError({ message: "Redis reply was not a number", cause })),
+        );
+      });
+
+      const hasPendingWork = Effect.gen(function* () {
+        const count = yield* numberCommand(["EXISTS", PENDING_LIST, COMMANDS_LIST]);
+        return count > 0;
       });
 
       const removeFromProcessing = Effect.fn("LeadQueue.removeFromProcessing")(function* (phone: string) {
@@ -200,6 +222,35 @@ export class LeadQueue extends Context.Service<
         }
       });
 
+      const claimNextCommand: Effect.Effect<Option.Option<string>, QueueError> = Effect.gen(function* () {
+        const raw = yield* stringCommand(["LMOVE", COMMANDS_LIST, COMMANDS_PROCESSING_LIST, "LEFT", "RIGHT"]);
+        return raw === null ? Option.none() : Option.some(raw);
+      });
+
+      const ackCommand = Effect.fn("LeadQueue.ackCommand")(function* (raw: string) {
+        yield* command(["LREM", COMMANDS_PROCESSING_LIST, "1", raw]);
+      });
+
+      const requeueCommand = Effect.fn("LeadQueue.requeueCommand")(function* (raw: string) {
+        yield* command(["RPUSH", COMMANDS_LIST, raw]);
+        yield* command(["LREM", COMMANDS_PROCESSING_LIST, "1", raw]);
+      });
+
+      const recoverStaleCommands = Effect.gen(function* () {
+        let moved = 0;
+        while (true) {
+          const raw = yield* stringCommand([
+            "LMOVE",
+            COMMANDS_PROCESSING_LIST,
+            COMMANDS_LIST,
+            "RIGHT",
+            "LEFT",
+          ]);
+          if (raw === null) return moved;
+          moved += 1;
+        }
+      });
+
       const ping = Effect.gen(function* () {
         const reply = yield* stringCommand(["PING"]);
         if (reply !== "PONG") {
@@ -208,10 +259,15 @@ export class LeadQueue extends Context.Service<
       });
 
       return LeadQueue.of({
+        hasPendingWork,
         claimNext,
         ack,
         requeue,
         recoverStale,
+        claimNextCommand,
+        ackCommand,
+        requeueCommand,
+        recoverStaleCommands,
         ping,
       });
     }),

@@ -21,6 +21,7 @@ module.exports = {
         TEXTING_PORT: "4317",
         TEXTING_TIMEZONE: "America/Chicago",
         TEXTING_LEADS_ENV_FILE: "/Users/demo/demo-studio/.env.local",
+        TEXTING_OPS_URL: "https://ops.example.com",
       },
     },
   ],

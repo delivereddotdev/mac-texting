@@ -5,12 +5,13 @@ import { markInterruptedSendsInDoubt } from "./conversations/index.ts";
 import { startMessages, stopMessages } from "./imessage/index.ts";
 import { sendDueFirstMessages, startWebsiteHandoff, stopWebsiteHandoff } from "./leads/index.ts";
 import { log } from "./log.ts";
-import { flushOpsSync, stopOpsSync } from "./ops/index.ts";
+import { applyQueuedCommand, flushOpsSync, stopOpsSync } from "./ops/index.ts";
 import { closeStore, holdOneCopyLock, openStore } from "./store/index.ts";
 import { startWeb } from "./web/index.ts";
 
 const DUE_WORK_EVERY_MS = 1_000;
 const TURN_GRACE_ON_STOP_MS = 5_000;
+const INITIAL_COMMAND_DRAIN_WAIT_MS = 3_000;
 
 export async function startService(): Promise<{ url: URL; stop(): Promise<void> }> {
   loadConfig();
@@ -20,7 +21,13 @@ export async function startService(): Promise<{ url: URL; stop(): Promise<void> 
   startAgent();
   startMessages();
   startCalendar();
-  startWebsiteHandoff();
+  const initialHandoff = startWebsiteHandoff({
+    applyCommand: (raw) => applyQueuedCommand(raw),
+    onCommandsDrained: () => {
+      void flushOpsSync();
+    },
+  });
+  await Promise.race([initialHandoff, Bun.sleep(INITIAL_COMMAND_DRAIN_WAIT_MS)]);
   const web = startWeb();
   const dueWork = setInterval(() => {
     sendDueFirstMessages();

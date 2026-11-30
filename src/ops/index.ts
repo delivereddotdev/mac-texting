@@ -1,3 +1,4 @@
+export { applyQueuedCommand, type CommandApplyOutcome } from "./commands.ts";
 export {
   flushOpsSync,
   pendingOutboxCount,

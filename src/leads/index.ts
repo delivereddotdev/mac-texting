@@ -18,12 +18,15 @@ export { HandoffError, Lead, LeadLanguage, LeadRecord, LeadRecordFromJson, Queue
 export { LeadQueue, readUpstashConfig, UpstashConfig, type UpstashSettings } from "./queue.ts";
 export { CAPACITY_PER_MONTH, readOpenSlots, type OpenSlotsResult } from "./slots.ts";
 export {
+  drainCommands,
   drainQueue,
   handoffRetrySchedule,
   makeLeadWorkerLayer,
   pollLoop,
   processNext,
+  processNextCommand,
   queueRetrySchedule,
+  runPollCycle,
   TextingBot,
 } from "./worker.ts";
 
@@ -71,16 +74,31 @@ export function takeLead(lead: {
   return { contactId: taken.contactId, created: taken.created };
 }
 
-export function startWebsiteHandoff(): void {
+export type WebsiteHandoffOptions = {
+  readonly applyCommand?: (raw: string) => Promise<unknown>;
+  readonly onCommandsDrained?: (count: number) => void;
+};
+
+export function startWebsiteHandoff(options?: WebsiteHandoffOptions): Promise<void> {
   const settings = readUpstashConfig();
   if (settings === null) {
     health = "not_configured";
-    return;
+    return Promise.resolve();
   }
   health = "untested";
+  let settleFirstCycle: (() => void) | null = null;
+  const firstCycleDone = new Promise<void>((resolve) => {
+    settleFirstCycle = resolve;
+  });
+  const finishFirstCycle = () => {
+    const done = settleFirstCycle;
+    settleFirstCycle = null;
+    done?.();
+  };
+
   const configLayer = Layer.succeed(UpstashConfig)(settings);
   const queueLayer = LeadQueue.layer.pipe(Layer.provide(configLayer));
-  const botLayer = TextingBot.layerFromTakeLead(takeLead);
+  const botLayer = TextingBot.layerFromTakeLead(takeLead, options?.applyCommand);
   const workerLayer = makeLeadWorkerLayer({
     onHealthy: () => {
       health = "ok";
@@ -88,13 +106,17 @@ export function startWebsiteHandoff(): void {
     onError: () => {
       health = "failing";
     },
+    onCommandsDrained: options?.onCommandsDrained,
+    onFirstCycleSettled: finishFirstCycle,
   }).pipe(Layer.provide(Layer.merge(queueLayer, botLayer)));
 
   const managed = ManagedRuntime.make(workerLayer);
   runtime = managed;
   void managed.runPromise(Effect.void).catch(() => {
     if (runtime === managed) health = "failing";
+    finishFirstCycle();
   });
+  return firstCycleDone;
 }
 
 export async function stopWebsiteHandoff(): Promise<void> {
