@@ -7,6 +7,7 @@ export class TextingBot extends Context.Service<
   TextingBot,
   {
     readonly handoff: (lead: Lead) => Effect.Effect<void, HandoffError>;
+    readonly applyCommand?: (raw: string) => Effect.Effect<void, HandoffError>;
   }
 >()("mac-texting/leads/TextingBot") {
   static layerFromTakeLead(
@@ -16,6 +17,7 @@ export class TextingBot extends Context.Service<
       id?: string;
       attribution?: LeadAttributionData;
     }) => { created: boolean } | null,
+    applyCommand?: (raw: string) => Promise<unknown>,
   ) {
     return Layer.succeed(TextingBot)(
       TextingBot.of({
@@ -38,6 +40,20 @@ export class TextingBot extends Context.Service<
             return yield* new HandoffError({ reason: "invalid_phone", retryable: false });
           }
         }),
+        ...(applyCommand === undefined
+          ? {}
+          : {
+              applyCommand: Effect.fn("TextingBot.applyCommand")(function* (raw: string) {
+                yield* Effect.tryPromise({
+                  try: () => applyCommand(raw),
+                  catch: (error) =>
+                    new HandoffError({
+                      reason: error instanceof Error ? error.name : "command_failed",
+                      retryable: true,
+                    }),
+                });
+              }),
+            }),
       }),
     );
   }
@@ -87,6 +103,50 @@ export const processNext = Effect.fn("leads.processNext")(function* (): Effect.f
   return true;
 });
 
+export const processNextCommand = Effect.fn("leads.processNextCommand")(function* (): Effect.fn.Return<
+  "done" | "empty" | "requeued",
+  QueueError,
+  LeadQueue | TextingBot
+> {
+  const queue = yield* LeadQueue;
+  const bot = yield* TextingBot;
+  if (bot.applyCommand === undefined) return "empty";
+  const maybeRaw = yield* queue.claimNextCommand;
+  if (Option.isNone(maybeRaw)) return "empty";
+  const raw = maybeRaw.value;
+  const outcome = yield* bot.applyCommand(raw).pipe(
+    Effect.retry(handoffRetrySchedule),
+    Effect.as("ok" as const),
+    Effect.catchTag("HandoffError", (error) => Effect.succeed(error)),
+  );
+  if (outcome === "ok") {
+    yield* queue.ackCommand(raw);
+    return "done";
+  }
+  if (outcome.retryable) {
+    log("ops_command_requeued", { code: code(outcome.reason) });
+    yield* queue.requeueCommand(raw);
+    return "requeued";
+  }
+  log("ops_command_dropped", { code: code(outcome.reason) });
+  yield* queue.ackCommand(raw);
+  return "done";
+});
+
+export const drainCommands: Effect.Effect<
+  { readonly count: number; readonly requeued: boolean },
+  QueueError,
+  LeadQueue | TextingBot
+> = Effect.gen(function* () {
+  let count = 0;
+  while (true) {
+    const step = yield* processNextCommand();
+    if (step === "empty") return { count, requeued: false };
+    if (step === "requeued") return { count, requeued: true };
+    count += 1;
+  }
+}).pipe(Effect.retry(queueRetrySchedule));
+
 export const drainQueue = processNext().pipe(
   Effect.repeat({ while: (worked) => worked }),
   Effect.asVoid,
@@ -96,33 +156,49 @@ export const drainQueue = processNext().pipe(
 export type PollObserver = {
   readonly onHealthy?: () => void;
   readonly onError?: (error: QueueError) => void;
+  readonly onCommandsDrained?: (count: number) => void;
+  readonly onFirstCycleSettled?: () => void;
 };
+
+export const runPollCycle = (recovered: Ref.Ref<boolean>, observer?: PollObserver) =>
+  Effect.gen(function* () {
+    const queue = yield* LeadQueue;
+    const isRecovered = yield* Ref.get(recovered);
+    let recoveredWork = 0;
+    if (!isRecovered) {
+      const movedCommands = yield* queue.recoverStaleCommands.pipe(Effect.retry(queueRetrySchedule));
+      if (movedCommands > 0) log("ops_commands_recovered", { count: movedCommands });
+      const movedLeads = yield* queue.recoverStale.pipe(Effect.retry(queueRetrySchedule));
+      if (movedLeads > 0) log("website_leads_recovered", { count: movedLeads });
+      recoveredWork = movedCommands + movedLeads;
+      yield* Ref.set(recovered, true);
+    }
+    const hasWork =
+      recoveredWork > 0 || (yield* queue.hasPendingWork.pipe(Effect.retry(queueRetrySchedule)));
+    if (hasWork) {
+      const drained = yield* drainCommands;
+      if (drained.count > 0) observer?.onCommandsDrained?.(drained.count);
+      if (!drained.requeued) {
+        yield* drainQueue;
+      }
+    }
+    observer?.onHealthy?.();
+    observer?.onFirstCycleSettled?.();
+  }).pipe(
+    Effect.catchTag("QueueError", (error) =>
+      Effect.gen(function* () {
+        yield* Ref.set(recovered, false);
+        observer?.onError?.(error);
+        observer?.onFirstCycleSettled?.();
+        log("website_handoff_failed", { code: code("queue_error") });
+      }),
+    ),
+  );
 
 export const pollLoop = (observer?: PollObserver) =>
   Effect.gen(function* () {
-    const queue = yield* LeadQueue;
     const recovered = yield* Ref.make(false);
-
-    const runCycle = Effect.gen(function* () {
-      const isRecovered = yield* Ref.get(recovered);
-      if (!isRecovered) {
-        const moved = yield* queue.recoverStale.pipe(Effect.retry(queueRetrySchedule));
-        if (moved > 0) log("website_leads_recovered", { count: moved });
-        yield* Ref.set(recovered, true);
-      }
-      yield* drainQueue;
-      observer?.onHealthy?.();
-    }).pipe(
-      Effect.catchTag("QueueError", (error) =>
-        Effect.gen(function* () {
-          yield* Ref.set(recovered, false);
-          observer?.onError?.(error);
-          log("website_handoff_failed", { code: code("queue_error") });
-        }),
-      ),
-    );
-
-    yield* runCycle.pipe(Effect.repeat(Schedule.spaced("10 seconds")));
+    yield* runPollCycle(recovered, observer).pipe(Effect.repeat(Schedule.spaced("10 seconds")));
   });
 
 export const makeLeadWorkerLayer = (observer?: PollObserver) =>

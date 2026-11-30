@@ -100,11 +100,36 @@ export const SCHEMA = `
   );
   CREATE INDEX IF NOT EXISTS ai_items_by_contact ON ai_items (contact_id, id);
 
+  CREATE TABLE IF NOT EXISTS applied_commands (
+    id      TEXT PRIMARY KEY,
+    outcome TEXT NOT NULL,
+    reason  TEXT,
+    at      TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS pending_purchases (
+    id          TEXT PRIMARY KEY,
+    phone       TEXT NOT NULL,
+    value       REAL NOT NULL,
+    currency    TEXT NOT NULL,
+    email       TEXT,
+    event_id    TEXT NOT NULL,
+    issued_at   TEXT NOT NULL,
+    attempts    INTEGER NOT NULL DEFAULT 0,
+    next_try_at TEXT NOT NULL
+  );
+
   CREATE TABLE IF NOT EXISTS sync_outbox (
     seq       INTEGER PRIMARY KEY AUTOINCREMENT,
     entity    TEXT NOT NULL,
     entity_id TEXT NOT NULL
   );
+
+  CREATE TRIGGER IF NOT EXISTS trg_outbox_applied_commands_ins
+  AFTER INSERT ON applied_commands
+  BEGIN
+    INSERT INTO sync_outbox (entity, entity_id) VALUES ('command_result', NEW.id);
+  END;
 
   CREATE TRIGGER IF NOT EXISTS trg_outbox_contacts_ins
   AFTER INSERT ON contacts

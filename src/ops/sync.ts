@@ -61,6 +61,13 @@ type EventSnapshotRow = {
   data: string | null;
 };
 
+type CommandResultRow = {
+  id: string;
+  outcome: string;
+  reason: string | null;
+  at: string;
+};
+
 let inFlight: Promise<boolean> | null = null;
 let failureCount = 0;
 let nextAllowedAt = 0;
@@ -161,6 +168,7 @@ function buildBatch(rows: OutboxRow[], maxSeq: number) {
   const contactIds = new Set<number>();
   const messageIds = new Set<number>();
   const eventIds = new Set<number>();
+  const commandResultIds = new Set<string>();
 
   for (const row of rows) {
     if (row.entity === "contact") {
@@ -172,6 +180,8 @@ function buildBatch(rows: OutboxRow[], maxSeq: number) {
     } else if (row.entity === "event") {
       const id = Number(row.entity_id);
       if (Number.isSafeInteger(id) && id > 0) eventIds.add(id);
+    } else if (row.entity === "command_result" && row.entity_id.length > 0) {
+      commandResultIds.add(row.entity_id);
     }
   }
 
@@ -258,6 +268,22 @@ function buildBatch(rows: OutboxRow[], maxSeq: number) {
 
   const status = currentStatusSnapshot();
 
+  const commandResults = [...commandResultIds]
+    .map((id) =>
+      conn
+        .query<CommandResultRow, [string]>(
+          "SELECT id, outcome, reason, at FROM applied_commands WHERE id = ?",
+        )
+        .get(id),
+    )
+    .filter((row): row is CommandResultRow => row !== null)
+    .map((row) => ({
+      id: row.id,
+      outcome: row.outcome,
+      reason: row.reason,
+      at: row.at,
+    }));
+
   return {
     v: 1 as const,
     syncSeq: maxSeq,
@@ -265,7 +291,7 @@ function buildBatch(rows: OutboxRow[], maxSeq: number) {
     threads,
     messages,
     events,
-    commandResults: [],
+    commandResults,
   };
 }
 

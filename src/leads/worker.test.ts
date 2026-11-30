@@ -1,16 +1,27 @@
 import { describe, expect, test } from "bun:test";
-import { Effect, Fiber, Layer, Option } from "effect";
+import { Effect, Fiber, Layer, Option, Ref } from "effect";
 import { TestClock } from "effect/testing";
-import { drainQueue, HandoffError, Lead, LeadQueue, TextingBot, UpstashConfig } from "./index.ts";
+import {
+  drainQueue,
+  HandoffError,
+  Lead,
+  LeadQueue,
+  runPollCycle,
+  TextingBot,
+  UpstashConfig,
+} from "./index.ts";
 
 function makeMemoryQueue(initial: Lead[]) {
   const pending = [...initial];
   const processing: Lead[] = [];
   const acked: string[] = [];
   const requeued: string[] = [];
+  const commands: string[] = [];
+  const commandsProcessing: string[] = [];
 
   const layer = Layer.succeed(LeadQueue)(
     LeadQueue.of({
+      hasPendingWork: Effect.sync(() => pending.length > 0 || commands.length > 0),
       claimNext: Effect.sync(() => {
         const next = pending.shift();
         if (next === undefined) return Option.none();
@@ -40,21 +51,57 @@ function makeMemoryQueue(initial: Lead[]) {
         }
         return count;
       }),
+      claimNextCommand: Effect.sync(() => {
+        const next = commands.shift();
+        if (next === undefined) return Option.none();
+        commandsProcessing.push(next);
+        return Option.some(next);
+      }),
+      ackCommand: (raw) =>
+        Effect.sync(() => {
+          const index = commandsProcessing.indexOf(raw);
+          if (index >= 0) commandsProcessing.splice(index, 1);
+        }),
+      requeueCommand: (raw) =>
+        Effect.sync(() => {
+          const index = commandsProcessing.indexOf(raw);
+          if (index >= 0) commandsProcessing.splice(index, 1);
+          commands.unshift(raw);
+        }),
+      recoverStaleCommands: Effect.sync(() => {
+        let count = 0;
+        while (commandsProcessing.length > 0) {
+          commands.unshift(commandsProcessing.pop()!);
+          count += 1;
+        }
+        return count;
+      }),
       ping: Effect.void,
     }),
   );
 
-  return { layer, pending, processing, acked, requeued };
+  return { layer, pending, processing, acked, requeued, commands, commandsProcessing };
 }
 
-function startFakeUpstash(seed: { pending?: string[]; processing?: string[]; leads?: Record<string, string> }) {
+function startFakeUpstash(seed: {
+  pending?: string[];
+  processing?: string[];
+  commands?: string[];
+  commandsProcessing?: string[];
+  leads?: Record<string, string>;
+}) {
   const pending = [...(seed.pending ?? [])];
   const processing = [...(seed.processing ?? [])];
+  const commands = [...(seed.commands ?? [])];
+  const commandsProcessing = [...(seed.commandsProcessing ?? [])];
   const leads = new Map<string, string>(Object.entries(seed.leads ?? {}));
+  const redisLog: string[][] = [];
 
   const listByName = (name: string): string[] => {
     if (name === "pending") return pending;
     if (name === "processing") return processing;
+    if (name === "texting:commands") return commands;
+    if (name === "texting:commands:processing") return commandsProcessing;
     throw new Error(`Unknown list: ${name}`);
   };
 
@@ -65,10 +112,23 @@ function startFakeUpstash(seed: { pending?: string[]; processing?: string[]; lea
       if (request.headers.get("authorization") !== "Bearer test-token") {
         return Response.json({ error: "UNAUTHORIZED" }, { status: 401 });
       }
-      const [command, ...args] = (await request.json()) as string[];
+      const raw = (await request.json()) as string[];
+      redisLog.push(raw);
+      const [command, ...args] = raw;
       switch (command) {
         case "PING":
           return Response.json({ result: "PONG" });
+        case "EXISTS": {
+          let count = 0;
+          for (const key of args) {
+            if (key === "pending" && pending.length > 0) count += 1;
+            else if (key === "processing" && processing.length > 0) count += 1;
+            else if (key === "texting:commands" && commands.length > 0) count += 1;
+            else if (key === "texting:commands:processing" && commandsProcessing.length > 0) count += 1;
+            else if (key === "leads" && leads.size > 0) count += 1;
+          }
+          return Response.json({ result: count });
+        }
         case "LMOVE": {
           const [srcName, dstName, fromSide, toSide] = args;
           const src = listByName(srcName!);
@@ -84,6 +144,9 @@ function startFakeUpstash(seed: { pending?: string[]; processing?: string[]; lea
         case "HSET":
           leads.set(args[1]!, args[2]!);
           return Response.json({ result: 0 });
+        case "LPUSH":
+          listByName(args[0]!).unshift(args[1]!);
+          return Response.json({ result: listByName(args[0]!).length });
         case "RPUSH":
           listByName(args[0]!).push(args[1]!);
           return Response.json({ result: listByName(args[0]!).length });
@@ -110,7 +173,10 @@ function startFakeUpstash(seed: { pending?: string[]; processing?: string[]; lea
     url: server.url.href.replace(/\/+$/, ""),
     pending,
     processing,
+    commands,
+    commandsProcessing,
     leads,
+    redisLog,
     stop: () => server.stop(true),
   };
 }
@@ -281,6 +347,55 @@ describe("website lead handoff", () => {
       expect(stored.utm).toEqual(attribution.utm);
       expect(stored.clientIp).toBe(attribution.clientIp);
       expect(stored.userAgent).toBe(attribution.userAgent);
+    } finally {
+      await upstash.stop();
+    }
+  });
+
+  test("idle poll sends one EXISTS command, and active cycle drains commands before leads", async () => {
+    const upstash = startFakeUpstash({});
+    try {
+      const order: string[] = [];
+      const queueLayer = LeadQueue.layer.pipe(
+        Layer.provide(Layer.succeed(UpstashConfig)({ url: upstash.url, token: "test-token" })),
+      );
+      const botLayer = Layer.succeed(TextingBot)(
+        TextingBot.of({
+          handoff: (lead) =>
+            Effect.sync(() => {
+              order.push(`lead:${lead.phone}`);
+            }),
+          applyCommand: (raw) =>
+            Effect.sync(() => {
+              order.push(`cmd:${raw}`);
+            }),
+        }),
+      );
+
+      await Effect.runPromise(
+        Effect.gen(function* () {
+          const recovered = yield* Ref.make(true);
+          upstash.redisLog.length = 0;
+
+          yield* runPollCycle(recovered);
+          expect(upstash.redisLog).toEqual([["EXISTS", "pending", "texting:commands"]]);
+
+          upstash.commands.push('{"id":"cmd-1"}');
+          upstash.pending.push("+14695550199");
+          upstash.leads.set(
+            "+14695550199",
+            JSON.stringify({ language: "en", requestedAt: "2026-11-30T04:00:00.000Z" }),
+          );
+
+          yield* runPollCycle(recovered);
+        }).pipe(Effect.provide(Layer.merge(queueLayer, botLayer))),
+      );
+
+      expect(order).toEqual(['cmd:{"id":"cmd-1"}', "lead:+14695550199"]);
+      expect(upstash.commands).toEqual([]);
+      expect(upstash.commandsProcessing).toEqual([]);
+      expect(upstash.pending).toEqual([]);
+      expect(upstash.processing).toEqual([]);
     } finally {
       await upstash.stop();
     }
