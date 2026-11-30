@@ -107,6 +107,18 @@ export const SCHEMA = `
     at      TEXT NOT NULL
   );
 
+  CREATE TABLE IF NOT EXISTS pending_purchases (
+    id          TEXT PRIMARY KEY,
+    phone       TEXT NOT NULL,
+    value       REAL NOT NULL,
+    currency    TEXT NOT NULL,
+    email       TEXT,
+    event_id    TEXT NOT NULL,
+    issued_at   TEXT NOT NULL,
+    attempts    INTEGER NOT NULL DEFAULT 0,
+    next_try_at TEXT NOT NULL
+  );
+
   CREATE TABLE IF NOT EXISTS sync_outbox (
     seq       INTEGER PRIMARY KEY AUTOINCREMENT,
     entity    TEXT NOT NULL,

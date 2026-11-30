@@ -5,7 +5,13 @@ import { markInterruptedSendsInDoubt } from "./conversations/index.ts";
 import { startMessages, stopMessages } from "./imessage/index.ts";
 import { sendDueFirstMessages, startWebsiteHandoff, stopWebsiteHandoff } from "./leads/index.ts";
 import { log } from "./log.ts";
-import { applyQueuedCommand, flushOpsSync, stopOpsSync } from "./ops/index.ts";
+import {
+  applyQueuedCommand,
+  flushOpsSync,
+  retryPendingPurchases,
+  stopOpsSync,
+  stopPendingPurchases,
+} from "./ops/index.ts";
 import { closeStore, holdOneCopyLock, openStore } from "./store/index.ts";
 import { startWeb } from "./web/index.ts";
 
@@ -32,6 +38,7 @@ export async function startService(): Promise<{ url: URL; stop(): Promise<void> 
   const dueWork = setInterval(() => {
     sendDueFirstMessages();
     void takeDueTurns();
+    void retryPendingPurchases();
     void flushOpsSync();
   }, DUE_WORK_EVERY_MS);
   log("service_started", { port: Number(web.url.port), sendsInDoubt });
@@ -41,6 +48,7 @@ export async function startService(): Promise<{ url: URL; stop(): Promise<void> 
     (stopped ??= (async () => {
       clearInterval(dueWork);
       await stopWebsiteHandoff();
+      await stopPendingPurchases();
       await stopOpsSync();
       await web.stop();
       stopCalendar();

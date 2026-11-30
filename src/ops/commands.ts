@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { now, nowIso } from "../clock.ts";
+import { isoAfterSeconds, now, nowIso } from "../clock.ts";
 import {
   findContactByPhone,
   handBack,
@@ -11,11 +11,12 @@ import {
   takeOver,
 } from "../conversations/index.ts";
 import { code, log } from "../log.ts";
-import { sendPurchaseEvent } from "../meta/index.ts";
+import { sendPurchaseEvent, type PurchaseResult } from "../meta/index.ts";
 import { db, inTransaction } from "../store/index.ts";
 
 const TOGGLE_TTL_MS = 10 * 60 * 1000;
 const PURCHASE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const PURCHASE_BACKOFF_SECONDS = [30, 120, 600, 1800, 3600] as const;
 
 const ReplyModeSchema = z.enum(REPLY_MODES);
 
@@ -60,7 +61,27 @@ const CommandEnvelopeSchema = z.discriminatedUnion("kind", [
   }),
 ]);
 
-export type CommandApplyOutcome = "applied" | "duplicate" | "expired" | "rejected" | "malformed";
+type PendingPurchaseRow = {
+  id: string;
+  phone: string;
+  value: number;
+  currency: string;
+  email: string | null;
+  event_id: string;
+  issued_at: string;
+  attempts: number;
+  next_try_at: string;
+};
+
+export type CommandApplyOutcome =
+  | "applied"
+  | "duplicate"
+  | "expired"
+  | "rejected"
+  | "deferred"
+  | "malformed";
+
+let purchaseRetryInFlight: Promise<number> | null = null;
 
 function hasAppliedCommand(id: string): boolean {
   const row = db().query<{ id: string }, [string]>("SELECT id FROM applied_commands WHERE id = ?").get(id);
@@ -74,6 +95,64 @@ function recordAppliedCommand(id: string, outcome: "applied" | "rejected" | "exp
     reason,
     nowIso(),
   ]);
+}
+
+function isPermanentPurchaseError(result: Exclude<PurchaseResult, { ok: true }>): boolean {
+  if (result.reason !== "request_failed") return true;
+  return result.status !== undefined && result.status >= 400 && result.status < 500 && result.status !== 429;
+}
+
+async function attemptPendingPurchase(
+  row: PendingPurchaseRow,
+): Promise<"applied" | "duplicate" | "expired" | "rejected" | "deferred"> {
+  if (hasAppliedCommand(row.id)) {
+    db().run("DELETE FROM pending_purchases WHERE id = ?", [row.id]);
+    return "duplicate";
+  }
+
+  const issuedMs = Date.parse(row.issued_at);
+  if (Number.isNaN(issuedMs) || now().getTime() - issuedMs > PURCHASE_TTL_MS) {
+    return inTransaction((): "duplicate" | "expired" => {
+      db().run("DELETE FROM pending_purchases WHERE id = ?", [row.id]);
+      if (hasAppliedCommand(row.id)) return "duplicate";
+      recordAppliedCommand(row.id, "expired", "command_expired");
+      return "expired";
+    });
+  }
+
+  const result = await sendPurchaseEvent({
+    phone: row.phone,
+    value: row.value,
+    currency: row.currency,
+    ...(row.email ? { email: row.email } : {}),
+    eventId: row.event_id,
+  });
+
+  if (result.ok) {
+    return inTransaction((): "duplicate" | "applied" => {
+      db().run("DELETE FROM pending_purchases WHERE id = ?", [row.id]);
+      if (hasAppliedCommand(row.id)) return "duplicate";
+      recordAppliedCommand(row.id, "applied", null);
+      return "applied";
+    });
+  }
+
+  if (isPermanentPurchaseError(result)) {
+    return inTransaction((): "duplicate" | "rejected" => {
+      db().run("DELETE FROM pending_purchases WHERE id = ?", [row.id]);
+      if (hasAppliedCommand(row.id)) return "duplicate";
+      recordAppliedCommand(row.id, "rejected", result.reason);
+      return "rejected";
+    });
+  }
+
+  const delaySeconds =
+    PURCHASE_BACKOFF_SECONDS[Math.min(row.attempts, PURCHASE_BACKOFF_SECONDS.length - 1)]!;
+  db().run("UPDATE pending_purchases SET attempts = attempts + 1, next_try_at = ? WHERE id = ?", [
+    isoAfterSeconds(delaySeconds),
+    row.id,
+  ]);
+  return "deferred";
 }
 
 export async function applyQueuedCommand(rawJson: string): Promise<CommandApplyOutcome> {
@@ -111,33 +190,23 @@ export async function applyQueuedCommand(rawJson: string): Promise<CommandApplyO
   }
 
   if (cmd.kind === "send_purchase") {
-    if (hasAppliedCommand(cmd.id)) {
+    const pendingRow = inTransaction((): PendingPurchaseRow | null => {
+      if (hasAppliedCommand(cmd.id)) return null;
+      db().run(
+        `INSERT OR IGNORE INTO pending_purchases
+         (id, phone, value, currency, email, event_id, issued_at, attempts, next_try_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)`,
+        [cmd.id, cmd.phone, cmd.value, cmd.currency, cmd.email ?? null, cmd.eventId, cmd.issuedAt, nowIso()],
+      );
+      return db()
+        .query<PendingPurchaseRow, [string]>("SELECT * FROM pending_purchases WHERE id = ?")
+        .get(cmd.id);
+    });
+    if (pendingRow === null) {
       log("ops_command_settled", { kind: code(cmd.kind), outcome: code("duplicate") });
       return "duplicate";
     }
-    const result = await sendPurchaseEvent({
-      phone: cmd.phone,
-      value: cmd.value,
-      currency: cmd.currency,
-      email: cmd.email,
-      eventId: cmd.eventId,
-    });
-    if (!result.ok && result.reason === "request_failed") {
-      const permanentClientError =
-        result.status !== undefined && result.status >= 400 && result.status < 500 && result.status !== 429;
-      if (!permanentClientError) {
-        throw new Error(result.error ?? `meta_http_${result.status ?? "network"}`);
-      }
-    }
-    const outcome = inTransaction((): "duplicate" | "applied" | "rejected" => {
-      if (hasAppliedCommand(cmd.id)) return "duplicate";
-      if (result.ok) {
-        recordAppliedCommand(cmd.id, "applied", null);
-        return "applied";
-      }
-      recordAppliedCommand(cmd.id, "rejected", result.reason);
-      return "rejected";
-    });
+    const outcome = await attemptPendingPurchase(pendingRow);
     log("ops_command_settled", { kind: code(cmd.kind), outcome: code(outcome) });
     return outcome;
   }
@@ -177,4 +246,36 @@ export async function applyQueuedCommand(rawJson: string): Promise<CommandApplyO
 
   log("ops_command_settled", { kind: code(cmd.kind), outcome: code(outcome) });
   return outcome;
+}
+
+export async function retryPendingPurchases(): Promise<number> {
+  if (purchaseRetryInFlight !== null) return purchaseRetryInFlight;
+  const due = db()
+    .query<PendingPurchaseRow, [string]>(
+      "SELECT * FROM pending_purchases WHERE next_try_at <= ? ORDER BY next_try_at ASC LIMIT 5",
+    )
+    .all(nowIso());
+  if (due.length === 0) return 0;
+
+  const task = (async () => {
+    let settled = 0;
+    for (const row of due) {
+      const outcome = await attemptPendingPurchase(row);
+      log("ops_command_settled", { kind: code("send_purchase"), outcome: code(outcome) });
+      if (outcome !== "deferred") settled += 1;
+    }
+    return settled;
+  })();
+
+  purchaseRetryInFlight = task;
+  void task.finally(() => {
+    if (purchaseRetryInFlight === task) purchaseRetryInFlight = null;
+  });
+  return task;
+}
+
+export async function stopPendingPurchases(): Promise<void> {
+  if (purchaseRetryInFlight !== null) {
+    await purchaseRetryInFlight.catch(() => undefined);
+  }
 }

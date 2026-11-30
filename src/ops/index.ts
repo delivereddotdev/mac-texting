@@ -1,4 +1,9 @@
-export { applyQueuedCommand, type CommandApplyOutcome } from "./commands.ts";
+export {
+  applyQueuedCommand,
+  retryPendingPurchases,
+  stopPendingPurchases,
+  type CommandApplyOutcome,
+} from "./commands.ts";
 export {
   flushOpsSync,
   pendingOutboxCount,
