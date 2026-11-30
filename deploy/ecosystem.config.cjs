@@ -1,10 +1,11 @@
 const root = "/Users/demo/.local/share/mac-texting";
+const app = "/Users/demo/Applications/MacTexting.app";
 
 module.exports = {
   apps: [
     {
       name: "mac-texting",
-      script: `${root}/bin/mac-texting`,
+      script: `${app}/Contents/MacOS/mac-texting`,
       args: ["serve"],
       interpreter: "none",
       cwd: root,

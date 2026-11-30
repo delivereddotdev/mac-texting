@@ -1,6 +1,6 @@
 import { $ } from "bun";
 import { join } from "node:path";
-import { build, CALENDAR_BINARY, DIST, SERVICE_BINARY } from "./build.ts";
+import { build, CALENDAR_BINARY, DIST, SERVICE_APP } from "./build.ts";
 import { APP, checkOnMini, LAUNCH_AGENT, LAUNCH_AGENT_PLIST, LAUNCH_AGENT_SOURCE, MINI, onMini, PM2, ROOT, TAILSCALE } from "./mini.ts";
 
 const REPO = join(import.meta.dir, "..");
@@ -49,9 +49,10 @@ true`).text();
 
 async function assembleBundle(): Promise<void> {
   await $`rm -rf ${BUNDLE} && mkdir -p ${BUNDLE}/content`;
-  await $`cp ${SERVICE_BINARY} ${CALENDAR_BINARY} ${join(import.meta.dir, "ecosystem.config.cjs")} ${join(import.meta.dir, "switch.sh")} ${BUNDLE}`;
+  await $`cp -R ${SERVICE_APP} ${BUNDLE}/MacTexting.app`;
+  await $`cp ${CALENDAR_BINARY} ${join(import.meta.dir, "ecosystem.config.cjs")} ${join(import.meta.dir, "switch.sh")} ${BUNDLE}`;
   await $`git archive HEAD prompt knowledge | tar -x -C ${join(BUNDLE, "content")}`.cwd(REPO);
-  await $`shasum -a 256 mac-texting mac-calendar > SHA256SUMS`.cwd(BUNDLE);
+  await $`shasum -a 256 MacTexting.app/Contents/MacOS/mac-texting mac-calendar > SHA256SUMS`.cwd(BUNDLE);
 }
 
 async function upload(): Promise<void> {
