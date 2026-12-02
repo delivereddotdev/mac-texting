@@ -151,7 +151,7 @@ describe("ops sync outbox", () => {
           recordParentText(taken.contactId, {
             guid: "parent-msg-1",
             text: "Hello!",
-            at: "2026-11-30T03:00:00.000Z",
+            at: new Date(Date.now() + 1000).toISOString(),
             hasAttachments: false,
           });
           takeOver(taken.contactId);
