@@ -624,6 +624,33 @@ describe("blue or green", () => {
     expect(app.messages.sendsTo(PARENT)).toEqual([{ service: "iMessage", text: greeting("en") }]);
   });
 
+  test("a lead from an Android user agent goes green at once, while an iOS lead still goes blue", async () => {
+    const app = await start();
+    const androidLead = await app.post("/api/leads", {
+      phone: PARENT,
+      attribution: {
+        userAgent: "Mozilla/5.0 (Linux; Android 16; CPH2551 Build/BP2A.250605.015) AppleWebKit/537.36 Mobile Safari/537.36",
+      },
+    });
+    expect(androidLead.status).toBe(200);
+    const androidId = androidLead.body.contactId as number;
+    const androidThread = await app.waitForThread(androidId, "Android first message sent", (t) => messagesOf(t)[0]?.delivery === "sent");
+    expect(messagesOf(androidThread)[0].route).toBe("sms");
+    expect(app.messages.sendsTo(PARENT)).toEqual([{ service: "SMS", text: greeting("en") }]);
+
+    const iosLead = await app.post("/api/leads", {
+      phone: STRANGER,
+      attribution: {
+        userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1",
+      },
+    });
+    expect(iosLead.status).toBe(200);
+    const iosId = iosLead.body.contactId as number;
+    const iosThread = await app.waitForThread(iosId, "iOS first message sent", (t) => messagesOf(t)[0]?.delivery === "sent");
+    expect(messagesOf(iosThread)[0].route).toBe("imessage");
+    expect(app.messages.sendsTo(STRANGER)).toEqual([{ service: "iMessage", text: greeting("en") }]);
+  });
+
   test("a parent without iMessage gets blue, then after a minute exactly one green, and their next text goes green at once", async () => {
     const app = await start({ prepare: ({ messages }) => messages.hasNoIMessage(PARENT) });
     await app.put("/api/reply-mode", { mode: "auto" });

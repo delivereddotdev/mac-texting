@@ -1,6 +1,6 @@
 import { nowIso } from "../clock.ts";
 import { db, inTransaction } from "../store/index.ts";
-import { aiMayAct, contactRow, effectiveReplyMode, type ContactRow } from "./contacts.ts";
+import { aiMayAct, attributionOf, contactRow, effectiveReplyMode, type ContactRow } from "./contacts.ts";
 import type { Author, ContactId, Delivery, IncomingRow, MessagesHeard, Route, SendOutcome, SendTicket } from "./types.ts";
 
 export const MAX_TEXTS_PER_TURN = 3;
@@ -64,6 +64,12 @@ export function mayStillText(ticket: SendTicket): boolean {
   return message.author === "ai" ? aiMayAct(contact) : effectiveReplyMode(contact) !== "off";
 }
 
+function signedUpOnAndroid(contactId: ContactId): boolean {
+  const contact = contactRow(contactId);
+  const userAgent = contact === null ? undefined : attributionOf(contact)?.userAgent;
+  return typeof userAgent === "string" && /\bandroid\b/i.test(userAgent);
+}
+
 export function knownRoute(contactId: ContactId): Route | null {
   const latest = db()
     .query<{ route: Route }, [number]>(
@@ -72,7 +78,8 @@ export function knownRoute(contactId: ContactId): Route | null {
        ORDER BY a.at DESC, a.rowid DESC LIMIT 1`,
     )
     .get(contactId);
-  return latest?.route ?? null;
+  if (latest !== null) return latest.route;
+  return signedUpOnAndroid(contactId) ? "sms" : null;
 }
 
 export function beginAttempt(ticket: SendTicket, route: Route): void {
