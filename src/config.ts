@@ -13,6 +13,7 @@ const timezone = z
 const port = z.coerce.number().int().min(0).max(65535);
 const quietSeconds = z.coerce.number().int().min(1).max(600);
 const firstTextDelaySeconds = z.coerce.number().int().min(0).max(3600);
+const followUpSeconds = z.coerce.number().int().min(1).max(3600);
 
 const Environment = z.object({
   TEXTING_DATA_DIR: required,
@@ -23,6 +24,7 @@ const Environment = z.object({
   TEXTING_TIMEZONE: timezone.default("America/Chicago"),
   TEXTING_QUIET_SECONDS: quietSeconds.default(45),
   TEXTING_FIRST_TEXT_DELAY_SECONDS: firstTextDelaySeconds.default(150),
+  TEXTING_FOLLOW_UP_SECONDS: followUpSeconds.default(150),
   TEXTING_SECRETS_FILE: required.default(join(homedir(), ".secrets")),
   TEXTING_LEADS_ENV_FILE: required.optional(),
   OPENROUTER_BASE_URL: z.url().optional(),
@@ -40,6 +42,7 @@ export type Config = {
   timezone: string;
   quietSeconds: number;
   firstTextDelaySeconds: number;
+  followUpSeconds: number;
   secretsFile: string;
   leadsEnvFile: string | undefined;
   openrouterBaseUrl: string;
@@ -74,6 +77,7 @@ export function loadConfig(): Config {
     timezone: env.TEXTING_TIMEZONE,
     quietSeconds: env.TEXTING_QUIET_SECONDS,
     firstTextDelaySeconds: env.TEXTING_FIRST_TEXT_DELAY_SECONDS,
+    followUpSeconds: env.TEXTING_FOLLOW_UP_SECONDS,
     secretsFile: env.TEXTING_SECRETS_FILE,
     leadsEnvFile: env.TEXTING_LEADS_ENV_FILE,
     openrouterBaseUrl: (env.OPENROUTER_BASE_URL ?? "https://openrouter.ai/api/v1").replace(/\/+$/, ""),

@@ -10,6 +10,11 @@ const SCRIPT = "prompt/system.md";
 const SETTINGS = "prompt/settings.json";
 const GREETINGS = "knowledge/greetings";
 const FALLBACK_LANGUAGE = "en";
+const NEXT_DAY_NUDGES: Record<string, string> = {
+  en: "Are you still interested in the free lesson for your child?",
+  ko: "안녕하세요! 수업에 대해 더 궁금하신 점이 있으세요?",
+  zh: "您好！关于课程，您还有什么想问的吗？",
+};
 
 const ModelSettings = z.object({ model: z.string().min(1), reasoningEffort: z.string().min(1) });
 export type ModelSettings = z.infer<typeof ModelSettings>;
@@ -35,6 +40,12 @@ export function greetingFor(language: string): ContentFile {
   const own = `${GREETINGS}/${language}.md`;
   const usable = /^[a-z]{2,3}(-[a-z0-9]+)?$/i.test(language) && existsSync(join(config().contentDir, own));
   return readContentFile(usable ? own : `${GREETINGS}/${FALLBACK_LANGUAGE}.md`);
+}
+
+export function nudgeFor(language: string): string {
+  const normalized = language.trim().toLowerCase();
+  const base = normalized.split("-")[0] ?? FALLBACK_LANGUAGE;
+  return NEXT_DAY_NUDGES[normalized] ?? NEXT_DAY_NUDGES[base] ?? NEXT_DAY_NUDGES[FALLBACK_LANGUAGE]!;
 }
 
 export function placeholderFiles(): string[] {

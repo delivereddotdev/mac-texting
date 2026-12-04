@@ -1,4 +1,5 @@
-import { nowIso } from "../clock.ts";
+import { isoAfterSeconds, nowIso } from "../clock.ts";
+import { config } from "../config.ts";
 import { db, inTransaction } from "../store/index.ts";
 import { aiMayAct, contactRow, fieldsOf } from "./contacts.ts";
 import { addEvent, lastEventAt } from "./events.ts";
@@ -11,6 +12,9 @@ export type AiView = {
   shownThrough: number;
   dueAt: string | null;
   dueNow: boolean;
+  followUpDueAt: string | null;
+  followUpDueNow: boolean;
+  followUpReason: string | null;
   tries: number;
   fields: Record<string, string>;
   mayAct: boolean;
@@ -23,26 +27,36 @@ export type MessageForAi = {
   at: string;
   delivery: Delivery | null;
   hasAttachments: boolean;
+  sendKey: string | null;
 };
 
 export function dueTurns(): ContactId[] {
+  const now = nowIso();
   return db()
     .query<{ id: ContactId }, [string]>(
-      "SELECT id FROM contacts WHERE turn_due_at IS NOT NULL AND turn_due_at <= ? ORDER BY turn_due_at, id",
+      `SELECT id FROM contacts
+       WHERE (turn_due_at IS NOT NULL AND turn_due_at <= ?1)
+          OR (follow_up_due_at IS NOT NULL AND follow_up_due_at <= ?1)
+       ORDER BY min(coalesce(turn_due_at, '9999'), coalesce(follow_up_due_at, '9999')), id`,
     )
-    .all(nowIso())
+    .all(now)
     .map((row) => row.id);
 }
 
 export function aiView(contactId: ContactId): AiView | null {
   const contact = contactRow(contactId);
   if (contact === null) return null;
+  const now = nowIso();
   return {
     contactId,
     conversationId: contact.openai_conversation_id,
     shownThrough: contact.shown_to_ai_through,
     dueAt: contact.turn_due_at,
-    dueNow: contact.turn_due_at !== null && contact.turn_due_at <= nowIso(),
+    dueNow: contact.turn_due_at !== null && contact.turn_due_at <= now,
+    followUpDueAt: contact.follow_up_due_at,
+    followUpDueNow:
+      contact.closed_at === null && contact.follow_up_due_at !== null && contact.follow_up_due_at <= now,
+    followUpReason: contact.follow_up_reason,
     tries: contact.turn_tries,
     fields: fieldsOf(contact),
     mayAct: aiMayAct(contact),
@@ -63,14 +77,22 @@ export function markShownToAi(contactId: ContactId, throughMessageId: number): v
 export function messagesNotShownToAi(contactId: ContactId, shownThrough: number): MessageForAi[] {
   return db()
     .query<
-      { id: number; author: MessageForAi["author"]; text: string; at: string; delivery: Delivery | null; has_attachments: number },
+      {
+        id: number;
+        author: MessageForAi["author"];
+        text: string;
+        at: string;
+        delivery: Delivery | null;
+        has_attachments: number;
+        send_key: string | null;
+      },
       [number, number]
     >(
-      `SELECT id, author, text, at, delivery, has_attachments FROM messages
+      `SELECT id, author, text, at, delivery, has_attachments, send_key FROM messages
        WHERE contact_id = ? AND id > ? AND author != 'ai' ORDER BY at, id`,
     )
     .all(contactId, shownThrough)
-    .map((m) => ({ ...m, hasAttachments: m.has_attachments === 1 }));
+    .map((m) => ({ ...m, hasAttachments: m.has_attachments === 1, sendKey: m.send_key }));
 }
 
 export function latestMessageShownToAiAt(contactId: ContactId, shownThrough: number): string | null {
@@ -87,24 +109,59 @@ export function handedBackSince(contactId: ContactId, since: string | null): boo
   return at !== null && (since === null || at >= since);
 }
 
-export function dropDueTurn(contactId: ContactId, claimedDueAt: string | null): void {
+export function dropDueTurn(
+  contactId: ContactId,
+  claimedDueAt: string | null,
+  claimedFollowUpDueAt: string | null = null,
+): void {
   db().run(
-    "UPDATE contacts SET turn_tries = 0, turn_due_at = CASE WHEN turn_due_at IS ?1 THEN NULL ELSE turn_due_at END WHERE id = ?2",
-    [claimedDueAt, contactId],
+    `UPDATE contacts
+     SET turn_tries = 0,
+         turn_due_at = CASE WHEN turn_due_at IS ?1 THEN NULL ELSE turn_due_at END,
+         follow_up_due_at = CASE WHEN follow_up_due_at IS ?2 THEN NULL ELSE follow_up_due_at END,
+         follow_up_reason = CASE WHEN follow_up_due_at IS ?2 THEN NULL ELSE follow_up_reason END
+     WHERE id = ?3`,
+    [claimedDueAt, claimedFollowUpDueAt, contactId],
   );
 }
 
-export function retryTurnAt(contactId: ContactId, retryAt: string): void {
+export function retryTurnAt(contactId: ContactId, retryAt: string, isFollowUp = false): void {
+  if (isFollowUp) {
+    db().run(
+      "UPDATE contacts SET turn_tries = turn_tries + 1, follow_up_due_at = max(coalesce(follow_up_due_at, ''), ?) WHERE id = ?",
+      [retryAt, contactId],
+    );
+    return;
+  }
   db().run(
     "UPDATE contacts SET turn_tries = turn_tries + 1, turn_due_at = max(coalesce(turn_due_at, ''), ?) WHERE id = ?",
     [retryAt, contactId],
   );
 }
 
-export function giveUpTurn(contactId: ContactId, claimedDueAt: string | null, tries: number): void {
+export function giveUpTurn(
+  contactId: ContactId,
+  claimedDueAt: string | null,
+  tries: number,
+  claimedFollowUpDueAt: string | null = null,
+): void {
   inTransaction(() => {
-    dropDueTurn(contactId, claimedDueAt);
+    dropDueTurn(contactId, claimedDueAt, claimedFollowUpDueAt);
     addEvent(contactId, "turn_failed", `The AI could not reply after ${tries} tries.`);
+  });
+}
+
+export function scheduleFollowUp(contactId: ContactId, reason: string): boolean {
+  return inTransaction(() => {
+    const contact = contactRow(contactId);
+    if (contact === null || contact.closed_at !== null || !aiMayAct(contact)) return false;
+    db().run("UPDATE contacts SET follow_up_due_at = ?, follow_up_reason = ? WHERE id = ?", [
+      isoAfterSeconds(config().followUpSeconds),
+      reason,
+      contactId,
+    ]);
+    addEvent(contactId, "follow_up_scheduled", `AI scheduled a follow-up: ${reason}`);
+    return true;
   });
 }
 
@@ -146,6 +203,7 @@ export function recordCalendarEventCreated(
       "INSERT OR REPLACE INTO calendar_events (event_id, contact_id, external_id, start, created_at) VALUES (?, ?, ?, ?, ?)",
       [event.id, contactId, event.externalId, event.start, nowIso()],
     );
+    db().run("UPDATE contacts SET follow_up_due_at = NULL, follow_up_reason = NULL WHERE id = ?", [contactId]);
     addEvent(contactId, "calendar_event_created", text, { eventId: event.id });
   });
 }
@@ -168,6 +226,7 @@ export function recordCalendarEventChanged(
   inTransaction(() => {
     if (change.kind === "deleted") {
       db().run("UPDATE calendar_events SET deleted_at = ? WHERE event_id = ?", [nowIso(), eventId]);
+      db().run("UPDATE contacts SET follow_up_due_at = NULL, follow_up_reason = NULL WHERE id = ?", [contactId]);
     } else {
       db().run("UPDATE calendar_events SET start = ? WHERE event_id = ?", [change.start, eventId]);
     }

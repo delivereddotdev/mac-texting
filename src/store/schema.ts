@@ -23,7 +23,10 @@ export const SCHEMA = `
     turn_due_at            TEXT,
     turn_tries             INTEGER NOT NULL DEFAULT 0,
     first_message_due_at   TEXT,
-    attribution            TEXT
+    attribution            TEXT,
+    follow_up_due_at       TEXT,
+    follow_up_reason       TEXT,
+    nudge_due_at           TEXT
   );
 
   CREATE TABLE IF NOT EXISTS messages (

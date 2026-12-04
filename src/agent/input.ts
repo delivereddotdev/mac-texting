@@ -16,6 +16,7 @@ You act only through tools. Text you write outside a tool is never sent to anyon
 - create_calendar_event adds an event to Alex's "${LESSON_CALENDAR.name}" calendar. update_calendar_event and delete_calendar_event work only on events you created in this parent's thread.
 - check_open_slots checks remaining monthly student spots from live records. Pass YYYY-MM for one month or null for all listed months.
 - update_contact saves what you learn about the family. Pass null for anything you did not learn.
+- schedule_follow_up schedules a one-time 2.5-minute follow-up if the parent stays quiet after you answer an info question (or after a flat "ok" / "got it"). Never call it during a follow-up turn, after cancellations, after pauses to think or check with a spouse, after fit warnings, or once a lesson is booked.
 - alert_operator records a note for Alex in this thread when attention is needed.
 - hand_off_to_operator silently pauses automated replies and hands this thread to Alex in manual mode. Use it when asked if you are automated or an AI, or whenever Alex must take over directly without an automated reply.
 
@@ -53,6 +54,7 @@ export function turnInput(turn: {
   previousMessageAt: string | null;
   handedBack: boolean;
   interrupted: boolean;
+  followUpReason: string | null;
 }): AgentInputItem[] {
   const at = nowIso();
   const opening = [
@@ -62,6 +64,9 @@ export function turnInput(turn: {
       : `The message before the new ones was ${howLongAgo(turn.previousMessageAt, at)} ago.`,
     turn.handedBack ? "Alex handed this thread back to you." : null,
     turn.interrupted ? "Your previous turn was cut off before it finished. The tool results above show what happened." : null,
+    turn.followUpReason === null
+      ? null
+      : `2.5 minutes passed with no new reply (follow-up note: ${turn.followUpReason}). Follow up once briefly now, and do not schedule another follow-up.`,
     `Contact fields: ${CONTACT_FIELDS.map(({ key, label }) => `${label}: ${turn.fields[key] ?? "not known"}`).join("; ")}.`,
   ]
     .filter((line) => line !== null)
@@ -81,13 +86,15 @@ function asItem(message: MessageForAi): AgentInputItem {
       };
     case "operator":
       return { role: "system", content: `OPERATOR TEXTED (${when}): ${message.text}` };
-    case "auto":
+    case "auto": {
+      const label = message.sendKey?.startsWith("nudge:") ? "next-day follow-up" : "fixed first message";
       return {
         role: "system",
         content:
           message.delivery === "not_sent"
-            ? `SERVER NOTE: The fixed first message could not be sent (${when}). It said: ${message.text}`
-            : `SERVER NOTE: We texted the fixed first message (${when}): ${message.text}`,
+            ? `SERVER NOTE: The ${label} could not be sent (${when}). It said: ${message.text}`
+            : `SERVER NOTE: We texted the ${label} (${when}): ${message.text}`,
       };
+    }
   }
 }

@@ -1,8 +1,10 @@
 import { Effect, Layer, ManagedRuntime } from "effect";
-import { greetingFor } from "../content/index.ts";
+import { greetingFor, nudgeFor } from "../content/index.ts";
 import {
   beginFirstText,
+  beginNudgeText,
   dueFirstMessages,
+  dueNudges,
   parsePhone,
   recordLead,
   type ContactId,
@@ -37,6 +39,7 @@ export type WebsiteHandoffHealth = "ok" | "not_configured" | "failing" | "untest
 let health: WebsiteHandoffHealth = "not_configured";
 let runtime: ManagedRuntime.ManagedRuntime<never, never> | null = null;
 const inFlightFirstMessages = new Set<ContactId>();
+const inFlightNudges = new Set<ContactId>();
 
 export function sendDueFirstMessages(): void {
   for (const due of dueFirstMessages()) {
@@ -44,6 +47,16 @@ export function sendDueFirstMessages(): void {
     inFlightFirstMessages.add(due.contactId);
     void send(() => beginFirstText(due.contactId, greetingFor(due.siteLanguage).text)).finally(() => {
       inFlightFirstMessages.delete(due.contactId);
+    });
+  }
+}
+
+export function sendDueNudges(): void {
+  for (const due of dueNudges()) {
+    if (inFlightNudges.has(due.contactId)) continue;
+    inFlightNudges.add(due.contactId);
+    void send(() => beginNudgeText(due.contactId, nudgeFor(due.siteLanguage))).finally(() => {
+      inFlightNudges.delete(due.contactId);
     });
   }
 }

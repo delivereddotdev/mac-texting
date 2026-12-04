@@ -13,6 +13,9 @@ export function openStore(): void {
   database.exec(SCHEMA);
   ensureColumn(database, "contacts", "first_message_due_at", "TEXT");
   ensureColumn(database, "contacts", "attribution", "TEXT");
+  ensureColumn(database, "contacts", "follow_up_due_at", "TEXT");
+  ensureColumn(database, "contacts", "follow_up_reason", "TEXT");
+  ensureColumn(database, "contacts", "nudge_due_at", "TEXT");
 }
 
 function ensureColumn(conn: Database, table: string, column: string, definition: string): void {

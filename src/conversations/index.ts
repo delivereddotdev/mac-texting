@@ -14,6 +14,7 @@ export {
   recordCalendarEventCreated,
   retryTurnAt,
   saveConversationId,
+  scheduleFollowUp,
   updateContactFields,
   type AiView,
   type MessageForAi,
@@ -33,7 +34,9 @@ export { CONTACT_FIELDS } from "./fields.ts";
 export { parsePhone } from "./phone.ts";
 export {
   beginFirstText,
+  beginNudgeText,
   dueFirstMessages,
+  dueNudges,
   handBack,
   handOffToOperator,
   recordLead,

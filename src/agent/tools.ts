@@ -17,6 +17,7 @@ import {
   recordAlert,
   recordCalendarEventChanged,
   recordCalendarEventCreated,
+  scheduleFollowUp,
   updateContactFields,
   type ContactId,
   type Delivery,
@@ -28,7 +29,7 @@ import { sendScheduleForContact } from "../meta/index.ts";
 import { localIsoWithOffset, readableLocalTime } from "./time.ts";
 import { appendConversationItems, toolCallFinished, toolCallStarted } from "./turns.ts";
 
-type Turn = { contactId: ContactId; turnId: number };
+type Turn = { contactId: ContactId; turnId: number; isFollowUp: boolean };
 
 type CallDetails = { toolCall?: { callId?: string } };
 
@@ -187,6 +188,20 @@ export function turnTools(turn: Turn): Tool[] {
       execute: recorded(turn, "update_contact", async (changes: Record<string, string | null>) => {
         const changed = updateContactFields(turn.contactId, changes);
         return changed.length === 0 ? "Nothing changed." : `Saved: ${changed.join(", ")}.`;
+      }),
+    }),
+    tool({
+      name: "schedule_follow_up",
+      description:
+        "Schedule a one-time 2.5-minute follow-up if the parent stays quiet after you answer a question or after a flat acknowledgment like 'ok' or 'got it'.",
+      parameters: z.object({
+        reason: z.string().min(1).describe("Short English note on what to follow up on if the parent stays quiet."),
+      }),
+      execute: recorded(turn, "schedule_follow_up", async ({ reason }: { reason: string }) => {
+        if (turn.isFollowUp) return "Refused: this turn is already a follow-up. Never chain follow-ups.";
+        return scheduleFollowUp(turn.contactId, reason)
+          ? "Scheduled a 2.5-minute follow-up if the parent stays quiet."
+          : "Not scheduled: automated replies are not active for this thread.";
       }),
     }),
     tool({

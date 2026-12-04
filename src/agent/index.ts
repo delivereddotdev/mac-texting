@@ -141,12 +141,13 @@ function recordingModel(contactId: ContactId, base: Model, initialInput: AgentIn
 
 async function takeTurn(contactId: ContactId): Promise<void> {
   const view = aiView(contactId);
-  if (view === null || !view.dueNow) return;
+  if (view === null || (!view.dueNow && !view.followUpDueNow)) return;
   if (!view.mayAct) {
-    dropDueTurn(contactId, view.dueAt);
+    dropDueTurn(contactId, view.dueAt, view.followUpDueAt);
     return;
   }
   const turnId = beginTurn(contactId, view.shownThrough);
+  let isFollowUp = false;
   try {
     const client = openrouter();
     if (client === null) throw new TurnFailure("no_key");
@@ -172,10 +173,11 @@ async function takeTurn(contactId: ContactId): Promise<void> {
     const messages = messagesNotShownToAi(contactId, shownThrough);
     const handedBack = handedBackSince(contactId, previousTurnStartedAt(contactId, turnId));
     const parentTexted = messages.some((message) => message.author === "parent");
-    if (!parentTexted && !handedBack && !(interrupted && !alreadyTexted)) {
+    isFollowUp = !parentTexted && !handedBack && !interrupted && view.followUpDueNow;
+    if (!parentTexted && !handedBack && !(interrupted && !alreadyTexted) && !isFollowUp) {
       endTurn(turnId, "skipped", alreadyTexted ? "already_texted" : "nothing_new", null);
       markRepaired(unsettled);
-      dropDueTurn(contactId, view.dueAt);
+      dropDueTurn(contactId, view.dueAt, view.followUpDueAt);
       return;
     }
 
@@ -188,6 +190,7 @@ async function takeTurn(contactId: ContactId): Promise<void> {
       previousMessageAt: latestMessageShownToAiAt(contactId, shownThrough),
       handedBack,
       interrupted,
+      followUpReason: isFollowUp ? view.followUpReason : null,
     });
     const history = conversationItems(contactId);
     const model = recordingModel(contactId, new OpenAIResponsesModel(client, settings.model), input);
@@ -200,7 +203,7 @@ async function takeTurn(contactId: ContactId): Promise<void> {
         parallelToolCalls: false,
         store: false,
       },
-      tools: turnTools({ contactId, turnId }),
+      tools: turnTools({ contactId, turnId, isFollowUp: !parentTexted && view.followUpDueNow }),
     });
     const result = await run(agent, [...history, ...input], { maxTurns: MAX_MODEL_REQUESTS_PER_TURN });
     markShownToAi(contactId, through);
@@ -220,7 +223,7 @@ async function takeTurn(contactId: ContactId): Promise<void> {
       items: result.newItems.map((item) => ({ type: item.type, ...item.rawItem })),
     });
     markRepaired(unsettled);
-    dropDueTurn(contactId, view.dueAt);
+    dropDueTurn(contactId, view.dueAt, view.followUpDueAt);
     log("turn_done", { contact: contactId, turn: turnId, requests: result.state.usage.requests });
   } catch (error) {
     const failure = failureCode(error);
@@ -228,8 +231,8 @@ async function takeTurn(contactId: ContactId): Promise<void> {
     const tries = view.tries + 1;
     log("turn_failed", { contact: contactId, turn: turnId, try: tries, code: code(failure) });
     const retryAfter = RETRY_AFTER_SECONDS[tries - 1];
-    if (tries >= MAX_TRIES || retryAfter === undefined) giveUpTurn(contactId, view.dueAt, tries);
-    else retryTurnAt(contactId, isoAfterSeconds(retryAfter));
+    if (tries >= MAX_TRIES || retryAfter === undefined) giveUpTurn(contactId, view.dueAt, tries, view.followUpDueAt);
+    else retryTurnAt(contactId, isoAfterSeconds(retryAfter), isFollowUp);
   }
 }
 

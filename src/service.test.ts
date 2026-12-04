@@ -5,6 +5,8 @@ import { join } from "node:path";
 import { LESSON_CALENDAR } from "../dev/fake-calendar.ts";
 import { eventsOf, messagesOf, REPO_ROOT, startTestService, type TestService } from "../dev/testkit.ts";
 import { until } from "../dev/until.ts";
+import { nextDayNudgeIso } from "./clock.ts";
+import { nudgeFor } from "./content/index.ts";
 import { db } from "./store/index.ts";
 
 setDefaultTimeout(20_000);
@@ -938,5 +940,116 @@ describe("Meta Conversions API", () => {
     } finally {
       await metaServer.stop(true);
     }
+  });
+});
+
+describe("follow-ups and next-day nudges", () => {
+  test("a scheduled 2.5-minute follow-up fires once after silence or a flat ok, refuses chaining, and cancels if Alex takes over", async () => {
+    const app = await start();
+    await app.put("/api/reply-mode", { mode: "auto" });
+    const contactId = await app.addLead(PARENT);
+    await app.waitForTexts(PARENT, 1);
+
+    app.openai.planTurn([
+      { call: "send_message", args: { text: "Most families do the $50 class." } },
+      { call: "schedule_follow_up", args: { reason: "answered price, offer open times" } },
+    ]);
+    app.messages.parentTexts(PARENT, "How much is it?");
+    await app.waitForThread(contactId, "question recorded", (t) => messagesOf(t).length === 2);
+    app.advanceClock(6);
+    await app.waitForTexts(PARENT, 2);
+    await app.waitForThread(contactId, "first follow-up scheduled", (t) => eventsOf(t).includes("follow_up_scheduled"));
+
+    app.openai.planTurn([
+      { call: "schedule_follow_up", args: { reason: "parent said ok after price, offer open times" } },
+    ]);
+    app.messages.parentTexts(PARENT, "ok");
+    await app.waitForThread(contactId, "flat ok recorded", (t) => messagesOf(t).length === 4);
+    app.advanceClock(6);
+    await app.waitForThread(
+      contactId,
+      "second follow-up scheduled silently",
+      (t) => eventsOf(t).filter((e) => e === "follow_up_scheduled").length === 2,
+    );
+    expect(app.messages.textsTo(PARENT)).toHaveLength(2);
+
+    app.openai.planTurn([
+      {
+        call: "send_message",
+        args: { text: "Anything else I can help answer for you? If not, I have slots open Thursday at 5 or Saturday at 2." },
+      },
+      { call: "schedule_follow_up", args: { reason: "should be refused" } },
+    ]);
+    app.advanceClock(155);
+    await app.waitForTexts(PARENT, 3);
+    await until("chained follow-up refusal recorded", () =>
+      db()
+        .query<{ output: string | null }, []>(
+          "SELECT output FROM tool_calls WHERE name = 'schedule_follow_up' ORDER BY rowid DESC LIMIT 1",
+        )
+        .get()
+        ?.output?.startsWith("Refused:")
+        ? true
+        : null,
+    );
+    const followUpPrompt = app.openai.requests.at(-1)?.input.find(
+      (item) => item.role === "system" && item.content?.[0]?.text.includes("2.5 minutes passed"),
+    );
+    expect(followUpPrompt?.content?.[0]?.text).toContain("parent said ok after price, offer open times");
+
+    const otherId = await app.addLead(STRANGER);
+    await app.waitForTexts(STRANGER, 1);
+    app.openai.planTurn([
+      { call: "send_message", args: { text: "Four classes." } },
+      { call: "schedule_follow_up", args: { reason: "answered length" } },
+    ]);
+    app.messages.parentTexts(STRANGER, "How long is it?");
+    await app.waitForThread(otherId, "stranger question recorded", (t) => messagesOf(t).length === 2);
+    app.advanceClock(6);
+    await app.waitForTexts(STRANGER, 2);
+    await app.waitForThread(otherId, "stranger follow-up scheduled", (t) => eventsOf(t).includes("follow_up_scheduled"));
+
+    await app.post(`/api/contacts/${otherId}/take-over`);
+    app.advanceClock(200);
+    await settle();
+    expect(app.messages.textsTo(STRANGER)).toHaveLength(2);
+    expect(app.messages.textsTo(PARENT)).toHaveLength(3);
+  });
+
+  test("an unanswered lead gets one next-day nudge in the opposite local time window, while a replied lead never gets nudged", async () => {
+    expect(nextDayNudgeIso("2026-12-04T20:00:00Z", "America/Chicago")).toBe("2026-12-05T16:30:00.000Z");
+    expect(nextDayNudgeIso("2026-12-04T16:00:00Z", "America/Chicago")).toBe("2026-12-05T23:00:00.000Z");
+    expect(nextDayNudgeIso("2026-12-05T20:00:00Z", "America/Chicago")).toBe("2026-12-06T18:30:00.000Z");
+
+    const app = await start();
+    await app.put("/api/reply-mode", { mode: "auto" });
+    const silentId = await app.addLead(PARENT, "en");
+    const repliedId = await app.addLead(STRANGER, "ko");
+    await app.waitForTexts(PARENT, 1);
+    await app.waitForTexts(STRANGER, 1);
+    await app.waitForThread(silentId, "first message delivered", (t) => messagesOf(t)[0]?.delivery === "sent");
+
+    app.openai.planTurn([{ call: "send_message", args: { text: "네, 목요일 오후 5시 어떠세요?" } }]);
+    app.messages.parentTexts(STRANGER, "네 시간 잡아볼게요");
+    await app.waitForThread(repliedId, "replied parent stored", (t) => messagesOf(t).length === 2);
+    app.advanceClock(6);
+    await app.waitForTexts(STRANGER, 2);
+
+    const dueRow = db()
+      .query<{ nudge_due_at: string | null }, [number]>("SELECT nudge_due_at FROM contacts WHERE id = ?")
+      .get(silentId);
+    expect(dueRow?.nudge_due_at).not.toBeNull();
+    const waitSeconds = Math.max(1, Math.ceil((Date.parse(dueRow!.nudge_due_at!) - Date.now()) / 1000) + 5);
+    app.advanceClock(waitSeconds);
+
+    const silentTexts = await app.waitForTexts(PARENT, 2);
+    expect(silentTexts).toEqual([greeting("en"), nudgeFor("en")]);
+    await settle();
+    expect(app.messages.textsTo(STRANGER)).toHaveLength(2);
+
+    await app.restart();
+    app.advanceClock(3_600);
+    await settle();
+    expect(app.messages.textsTo(PARENT)).toHaveLength(2);
   });
 });

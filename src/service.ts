@@ -3,7 +3,7 @@ import { startCalendar, stopCalendar } from "./calendar/index.ts";
 import { loadConfig } from "./config.ts";
 import { markInterruptedSendsInDoubt } from "./conversations/index.ts";
 import { startMessages, stopMessages } from "./imessage/index.ts";
-import { sendDueFirstMessages, startWebsiteHandoff, stopWebsiteHandoff } from "./leads/index.ts";
+import { sendDueFirstMessages, sendDueNudges, startWebsiteHandoff, stopWebsiteHandoff } from "./leads/index.ts";
 import { log } from "./log.ts";
 import {
   applyQueuedCommand,
@@ -37,6 +37,7 @@ export async function startService(): Promise<{ url: URL; stop(): Promise<void> 
   const web = startWeb();
   const dueWork = setInterval(() => {
     sendDueFirstMessages();
+    sendDueNudges();
     void takeDueTurns();
     void retryPendingPurchases();
     void flushOpsSync();

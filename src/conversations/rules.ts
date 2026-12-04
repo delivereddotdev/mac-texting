@@ -1,4 +1,4 @@
-import { isoAfterSeconds, nowIso } from "../clock.ts";
+import { isoAfterSeconds, nextDayNudgeIso, nowIso } from "../clock.ts";
 import { config } from "../config.ts";
 import { db, inTransaction } from "../store/index.ts";
 import { aiMayAct, contactRow, effectiveReplyMode, findContactByPhone, getThread, replyMode } from "./contacts.ts";
@@ -52,10 +52,15 @@ export function recordLead(lead: {
       db().run("UPDATE contacts SET first_message_due_at = ? WHERE id = ?", [isoAfterSeconds(delaySeconds), contactId]);
       return { contactId, created: true, firstMessage: null };
     }
+    const firstMessage = insertSend(contact, "auto", `first:${contactId}`, lead.greeting, null);
+    db().run("UPDATE contacts SET nudge_due_at = ? WHERE id = ?", [
+      nextDayNudgeIso(nowIso(), config().timezone),
+      contactId,
+    ]);
     return {
       contactId,
       created: true,
-      firstMessage: insertSend(contact, "auto", `first:${contactId}`, lead.greeting, null),
+      firstMessage,
     };
   });
 }
@@ -93,7 +98,46 @@ export function beginFirstText(
       addEvent(contactId, "first_message_skipped", "The thread already had a text before the first message went out.");
       return { declined: "already_texted" };
     }
-    return { ticket: insertSend(contact, "auto", `first:${contactId}`, greeting, null) };
+    const ticket = insertSend(contact, "auto", `first:${contactId}`, greeting, null);
+    db().run("UPDATE contacts SET nudge_due_at = ? WHERE id = ?", [
+      nextDayNudgeIso(nowIso(), config().timezone),
+      contactId,
+    ]);
+    return { ticket };
+  });
+}
+
+export function dueNudges(): { contactId: ContactId; siteLanguage: string }[] {
+  return db()
+    .query<{ id: ContactId; site_language: string }, [string]>(
+      "SELECT id, site_language FROM contacts WHERE nudge_due_at IS NOT NULL AND nudge_due_at <= ? ORDER BY nudge_due_at, id",
+    )
+    .all(nowIso())
+    .map((row) => ({ contactId: row.id, siteLanguage: row.site_language }));
+}
+
+export function beginNudgeText(
+  contactId: ContactId,
+  text: string,
+):
+  | { ticket: SendTicket }
+  | { declined: "already_sent" | "missing" | "operator_holds" | "not_auto" | "closed" | "first_not_sent" | "already_replied" } {
+  return inTransaction(() => {
+    db().run("UPDATE contacts SET nudge_due_at = NULL WHERE id = ?", [contactId]);
+    if (deliveryOfSend(`nudge:${contactId}`) !== null) return { declined: "already_sent" };
+    const contact = contactRow(contactId);
+    if (contact === null) return { declined: "missing" };
+    if (contact.closed_at !== null) return { declined: "closed" };
+    if (contact.held_by_operator === 1) return { declined: "operator_holds" };
+    if (!aiMayAct(contact)) return { declined: "not_auto" };
+    if (deliveryOfSend(`first:${contactId}`) !== "sent") return { declined: "first_not_sent" };
+    const replied = db()
+      .query<{ found: number }, [number]>(
+        "SELECT 1 AS found FROM messages WHERE contact_id = ? AND author != 'auto' LIMIT 1",
+      )
+      .get(contactId);
+    if (replied !== null) return { declined: "already_replied" };
+    return { ticket: insertSend(contact, "auto", `nudge:${contactId}`, text, null) };
   });
 }
 
@@ -105,7 +149,11 @@ export function recordParentText(contactId: ContactId, row: IncomingRow): void {
       [contactId, row.text, row.at, row.guid, row.hasAttachments ? 1 : 0],
     );
     const contact = contactRow(contactId);
-    if (inserted.changes === 0 || contact === null || !aiMayAct(contact)) return;
+    if (inserted.changes === 0 || contact === null) return;
+    db().run("UPDATE contacts SET follow_up_due_at = NULL, follow_up_reason = NULL, nudge_due_at = NULL WHERE id = ?", [
+      contactId,
+    ]);
+    if (!aiMayAct(contact)) return;
     db().run("UPDATE contacts SET turn_due_at = ? WHERE id = ?", [isoAfterSeconds(config().quietSeconds), contactId]);
   });
 }
@@ -117,6 +165,9 @@ export function recordOwnAccountText(contactId: ContactId, row: IncomingRow): vo
       "INSERT INTO messages (contact_id, author, text, at, guid, has_attachments) VALUES (?, 'operator', ?, ?, ?, ?)",
       [contactId, row.text, row.at, row.guid, row.hasAttachments ? 1 : 0],
     );
+    db().run("UPDATE contacts SET follow_up_due_at = NULL, follow_up_reason = NULL, nudge_due_at = NULL WHERE id = ?", [
+      contactId,
+    ]);
     const contact = contactRow(contactId);
     if (contact === null || !aiMayAct(contact)) return;
     db().run("UPDATE contacts SET held_by_operator = 1, turn_due_at = NULL, turn_tries = 0 WHERE id = ?", [contactId]);
@@ -128,7 +179,10 @@ export function takeOver(contactId: number): Thread | null {
   inTransaction(() => {
     const contact = contactRow(contactId);
     if (contact === null || contact.held_by_operator === 1) return;
-    db().run("UPDATE contacts SET held_by_operator = 1, turn_due_at = NULL, turn_tries = 0 WHERE id = ?", [contactId]);
+    db().run(
+      "UPDATE contacts SET held_by_operator = 1, turn_due_at = NULL, turn_tries = 0, follow_up_due_at = NULL, follow_up_reason = NULL, nudge_due_at = NULL WHERE id = ?",
+      [contactId],
+    );
     addEvent(contact.id, "taken_over", "Alex took over this thread.");
   });
   return getThread(contactId);
@@ -138,7 +192,10 @@ export function handOffToOperator(contactId: ContactId, reason: string): void {
   inTransaction(() => {
     const contact = contactRow(contactId);
     if (contact === null) return;
-    db().run("UPDATE contacts SET held_by_operator = 1, turn_due_at = NULL, turn_tries = 0 WHERE id = ?", [contactId]);
+    db().run(
+      "UPDATE contacts SET held_by_operator = 1, turn_due_at = NULL, turn_tries = 0, follow_up_due_at = NULL, follow_up_reason = NULL, nudge_due_at = NULL WHERE id = ?",
+      [contactId],
+    );
     addEvent(contact.id, "ai_handed_off", `AI paused and handed off to Alex: ${reason}`);
   });
 }
@@ -174,7 +231,14 @@ export function setClosed(contactId: number, closed: boolean): Thread | null {
   inTransaction(() => {
     const contact = contactRow(contactId);
     if (contact === null || (contact.closed_at !== null) === closed) return;
-    db().run("UPDATE contacts SET closed_at = ? WHERE id = ?", [closed ? nowIso() : null, contactId]);
+    if (closed) {
+      db().run(
+        "UPDATE contacts SET closed_at = ?, follow_up_due_at = NULL, follow_up_reason = NULL, nudge_due_at = NULL WHERE id = ?",
+        [nowIso(), contactId],
+      );
+    } else {
+      db().run("UPDATE contacts SET closed_at = NULL WHERE id = ?", [contactId]);
+    }
     addEvent(contact.id, closed ? "closed" : "reopened", closed ? "Marked closed." : "Reopened.");
   });
   return getThread(contactId);

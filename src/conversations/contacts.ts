@@ -30,6 +30,9 @@ export type ContactRow = {
   turn_tries: number;
   first_message_due_at: string | null;
   attribution: string | null;
+  follow_up_due_at: string | null;
+  follow_up_reason: string | null;
+  nudge_due_at: string | null;
 };
 
 const DEFAULT_REPLY_MODE: ReplyMode = "first_only";
