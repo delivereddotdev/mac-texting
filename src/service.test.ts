@@ -951,7 +951,7 @@ describe("follow-ups and next-day nudges", () => {
     await app.waitForTexts(PARENT, 1);
 
     app.openai.planTurn([
-      { call: "send_message", args: { text: "Most families do the $50 class." } },
+      { call: "send_message", args: { text: "It's $50 per class." } },
       { call: "schedule_follow_up", args: { reason: "answered price, offer open times" } },
     ]);
     app.messages.parentTexts(PARENT, "How much is it?");
