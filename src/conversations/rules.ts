@@ -13,19 +13,51 @@ function serializeAttribution(attribution: LeadAttribution | null | undefined): 
   return Object.keys(attribution).length === 0 ? null : JSON.stringify(attribution);
 }
 
+function cleanParentName(name: string | null | undefined): string | null {
+  const trimmed = name?.trim().replace(/\s+/g, " ") ?? "";
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function parentNameFromFields(rawFields: string): string | null {
+  try {
+    const parsed = JSON.parse(rawFields) as Record<string, unknown>;
+    return typeof parsed.parentName === "string" ? cleanParentName(parsed.parentName) : null;
+  } catch {
+    return null;
+  }
+}
+
 export function recordLead(lead: {
   phone: Phone;
   language: string;
   leadId: string | null;
+  name?: string | null;
   greeting: string;
   attribution?: LeadAttribution | null;
 }): { contactId: ContactId; created: boolean; firstMessage: SendTicket | null } {
   const attributionJson = serializeAttribution(lead.attribution);
+  const parentName = cleanParentName(lead.name);
   return inTransaction(() => {
     const existing = findContactByPhone(lead.phone);
     if (existing !== null) {
       if (attributionJson !== null) {
         db().run("UPDATE contacts SET attribution = ? WHERE id = ? AND attribution IS NULL", [attributionJson, existing]);
+      }
+      if (parentName !== null) {
+        const row = contactRow(existing);
+        if (row !== null && parentNameFromFields(row.fields) === null) {
+          let fields: Record<string, string> = {};
+          try {
+            const parsed = JSON.parse(row.fields) as Record<string, unknown>;
+            fields = Object.fromEntries(
+              Object.entries(parsed).filter((entry): entry is [string, string] => typeof entry[1] === "string"),
+            );
+          } catch {
+            fields = {};
+          }
+          fields.parentName = parentName;
+          db().run("UPDATE contacts SET fields = ? WHERE id = ?", [JSON.stringify(fields), existing]);
+        }
       }
       addEvent(existing, "lead_repeated", "Signed up on the website again. Nothing was sent.", {
         leadId: lead.leadId,
@@ -33,9 +65,10 @@ export function recordLead(lead: {
       });
       return { contactId: existing, created: false, firstMessage: null };
     }
+    const initialFields = parentName === null ? "{}" : JSON.stringify({ parentName });
     const inserted = db().run(
-      "INSERT INTO contacts (phone, site_language, created_at, attribution) VALUES (?, ?, ?, ?)",
-      [lead.phone, lead.language, nowIso(), attributionJson],
+      "INSERT INTO contacts (phone, site_language, created_at, fields, attribution) VALUES (?, ?, ?, ?, ?)",
+      [lead.phone, lead.language, nowIso(), initialFields, attributionJson],
     );
     const contactId = Number(inserted.lastInsertRowid) as ContactId;
     addEvent(contactId, "lead_received", `Signed up on the website (language: ${lead.language}).`, {
@@ -65,13 +98,39 @@ export function recordLead(lead: {
   });
 }
 
-export function dueFirstMessages(): { contactId: ContactId; siteLanguage: string }[] {
+export function dueFirstMessages(): { contactId: ContactId; siteLanguage: string; parentName: string | null }[] {
   return db()
-    .query<{ id: ContactId; site_language: string }, [string]>(
-      "SELECT id, site_language FROM contacts WHERE first_message_due_at IS NOT NULL AND first_message_due_at <= ? ORDER BY first_message_due_at, id",
+    .query<{ id: ContactId; site_language: string; fields: string }, [string]>(
+      "SELECT id, site_language, fields FROM contacts WHERE first_message_due_at IS NOT NULL AND first_message_due_at <= ? ORDER BY first_message_due_at, id",
     )
     .all(nowIso())
-    .map((row) => ({ contactId: row.id, siteLanguage: row.site_language }));
+    .map((row) => ({
+      contactId: row.id,
+      siteLanguage: row.site_language,
+      parentName: parentNameFromFields(row.fields),
+    }));
+}
+
+export function beginFirstFollowUpText(
+  contactId: ContactId,
+  part: number,
+  text: string,
+): { ticket: SendTicket } | { declined: "already_sent" | "missing" | "operator_holds" | "replies_off" | "already_replied" } {
+  return inTransaction(() => {
+    const key = `first:${contactId}:${part}`;
+    if (deliveryOfSend(key) !== null) return { declined: "already_sent" };
+    const contact = contactRow(contactId);
+    if (contact === null) return { declined: "missing" };
+    if (contact.held_by_operator === 1) return { declined: "operator_holds" };
+    if (effectiveReplyMode(contact) === "off") return { declined: "replies_off" };
+    const replied = db()
+      .query<{ found: number }, [number]>(
+        "SELECT 1 AS found FROM messages WHERE contact_id = ? AND author != 'auto' LIMIT 1",
+      )
+      .get(contactId);
+    if (replied !== null) return { declined: "already_replied" };
+    return { ticket: insertSend(contact, "auto", key, text, null) };
+  });
 }
 
 export function beginFirstText(
@@ -107,13 +166,17 @@ export function beginFirstText(
   });
 }
 
-export function dueNudges(): { contactId: ContactId; siteLanguage: string }[] {
+export function dueNudges(): { contactId: ContactId; siteLanguage: string; parentName: string | null }[] {
   return db()
-    .query<{ id: ContactId; site_language: string }, [string]>(
-      "SELECT id, site_language FROM contacts WHERE nudge_due_at IS NOT NULL AND nudge_due_at <= ? ORDER BY nudge_due_at, id",
+    .query<{ id: ContactId; site_language: string; fields: string }, [string]>(
+      "SELECT id, site_language, fields FROM contacts WHERE nudge_due_at IS NOT NULL AND nudge_due_at <= ? ORDER BY nudge_due_at, id",
     )
     .all(nowIso())
-    .map((row) => ({ contactId: row.id, siteLanguage: row.site_language }));
+    .map((row) => ({
+      contactId: row.id,
+      siteLanguage: row.site_language,
+      parentName: parentNameFromFields(row.fields),
+    }));
 }
 
 export function beginNudgeText(

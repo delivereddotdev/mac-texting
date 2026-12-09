@@ -172,11 +172,13 @@ export class LeadQueue extends Context.Service<
             continue;
           }
           const attribution = attributionFromRecord(decoded.value);
+          const name = decoded.value.name?.trim();
           return Option.some(
             new Lead({
               phone,
               language: decoded.value.language,
               requestedAt: decoded.value.requestedAt,
+              ...(name ? { name } : {}),
               ...(attribution === undefined ? {} : { attribution }),
             }),
           );

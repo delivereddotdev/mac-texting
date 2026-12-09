@@ -15,6 +15,7 @@ export class TextingBot extends Context.Service<
       phone: string;
       language?: string;
       id?: string;
+      name?: string;
       attribution?: LeadAttributionData;
     }) => { created: boolean } | null,
     applyCommand?: (raw: string) => Promise<unknown>,
@@ -28,6 +29,7 @@ export class TextingBot extends Context.Service<
                 phone: lead.phone,
                 language: lead.language,
                 id: lead.requestedAt,
+                ...(lead.name === undefined ? {} : { name: lead.name }),
                 ...(lead.attribution === undefined ? {} : { attribution: lead.attribution }),
               }),
             catch: (error) =>

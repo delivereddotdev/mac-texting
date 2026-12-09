@@ -6,7 +6,7 @@ import { LESSON_CALENDAR } from "../dev/fake-calendar.ts";
 import { eventsOf, messagesOf, REPO_ROOT, startTestService, type TestService } from "../dev/testkit.ts";
 import { until } from "../dev/until.ts";
 import { nextDayNudgeIso } from "./clock.ts";
-import { nudgeFor } from "./content/index.ts";
+import { nudgeFor, renderGreetingParts } from "./content/index.ts";
 import { db } from "./store/index.ts";
 
 setDefaultTimeout(20_000);
@@ -14,10 +14,11 @@ setDefaultTimeout(20_000);
 const PARENT = "+14695550134";
 const STRANGER = "+19725550111";
 
-function greeting(language: string): string {
+function greeting(language: string, name?: string): string[] {
   const raw = readFileSync(join(REPO_ROOT, `knowledge/greetings/${language}.md`), "utf8");
   const [first = "", ...rest] = raw.split("\n");
-  return (first.includes("PLACEHOLDER") ? rest.join("\n") : raw).trim();
+  const text = (first.includes("PLACEHOLDER") ? rest.join("\n") : raw).trim();
+  return renderGreetingParts(text, name);
 }
 
 let running: TestService | null = null;
@@ -43,21 +44,28 @@ async function settle(ms = 1_500): Promise<void> {
 describe("leads", () => {
   test("a lead in first-only mode gets the fixed first message once, and a repeat signup sends nothing", async () => {
     const app = await start();
-    const contactId = await app.addLead(PARENT, "ko");
+    const contactId = await app.addLead(PARENT, "ko", "김민수");
 
-    expect(await app.waitForTexts(PARENT, 1)).toEqual([greeting("ko")]);
-    const thread = await app.waitForThread(contactId, "first message sent", (t) => messagesOf(t)[0]?.delivery === "sent");
-    expect(messagesOf(thread).map((m) => [m.author, m.delivery])).toEqual([["auto", "sent"]]);
+    const expected = greeting("ko", "김민수");
+    expect(await app.waitForTexts(PARENT, expected.length)).toEqual(expected);
+    const thread = await app.waitForThread(
+      contactId,
+      "first message sent",
+      (t) => messagesOf(t).length === expected.length && messagesOf(t).every((m: any) => m.delivery === "sent"),
+    );
+    expect(messagesOf(thread).map((m) => [m.author, m.delivery])).toEqual(expected.map(() => ["auto", "sent"]));
     expect(thread.contact.siteLanguage).toBe("ko");
+    expect(thread.contact.displayName).toBe("김민수");
+    expect(thread.contact.fields).toEqual({ parentName: "김민수" });
 
     const again = await app.post("/api/leads", { phone: "(469) 555-0134" });
     expect(again.body).toEqual({ contactId, created: false });
     app.messages.parentTexts(PARENT, "Hello?");
-    await app.waitForThread(contactId, "parent text stored", (t) => messagesOf(t).length === 2);
+    await app.waitForThread(contactId, "parent text stored", (t) => messagesOf(t).length === expected.length + 1);
     app.advanceClock(10);
     await settle();
 
-    expect(app.messages.textsTo(PARENT)).toEqual([greeting("ko")]);
+    expect(app.messages.textsTo(PARENT)).toEqual(expected);
     expect(eventsOf(await app.thread(contactId))).toEqual(["lead_received", "lead_repeated"]);
     expect(app.openai.requests).toEqual([]);
   });
@@ -84,7 +92,7 @@ describe("AI turns", () => {
     const app = await start();
     await app.put("/api/reply-mode", { mode: "auto" });
     const contactId = await app.addLead(PARENT);
-    await app.waitForTexts(PARENT, 1);
+    await app.waitForTexts(PARENT, 2);
     app.openai.planTurn([
       { call: "update_contact", args: { parentName: "Dana", childName: "Leo", childGrade: "3rd", homeAddress: null, notes: null } },
       { call: "send_message", args: { text: "Hi Dana! Tuesday at 4pm works." } },
@@ -92,12 +100,12 @@ describe("AI turns", () => {
 
     app.messages.parentTexts(PARENT, "Hi! I'm Dana.");
     app.messages.parentTexts(PARENT, "My son Leo is in 3rd grade.");
-    await app.waitForThread(contactId, "both parent texts stored", (t) => messagesOf(t).length === 3);
+    await app.waitForThread(contactId, "both parent texts stored", (t) => messagesOf(t).length === 4);
     app.advanceClock(6);
 
-    expect(await app.waitForTexts(PARENT, 2)).toEqual([greeting("en"), "Hi Dana! Tuesday at 4pm works."]);
+    expect(await app.waitForTexts(PARENT, 3)).toEqual([...greeting("en"), "Hi Dana! Tuesday at 4pm works."]);
     const thread = await app.waitForThread(contactId, "AI text recorded", (t) => messagesOf(t).at(-1)?.delivery === "sent");
-    expect(messagesOf(thread).map((m) => m.author)).toEqual(["auto", "parent", "parent", "ai"]);
+    expect(messagesOf(thread).map((m) => m.author)).toEqual(["auto", "auto", "parent", "parent", "ai"]);
     expect(thread.contact.displayName).toBe("Dana");
     expect(thread.contact.fields).toEqual({ parentName: "Dana", childName: "Leo", childGrade: "3rd" });
     expect(eventsOf(thread)).toContain("contact_updated");
@@ -105,6 +113,7 @@ describe("AI turns", () => {
     const firstRequest = app.openai.requests[0]!;
     expect(firstRequest.input.map((item) => [item.role, item.content?.[0]?.text.split(":")[0]])).toEqual([
       ["system", "SERVER NOTE (turn 1)"],
+      ["system", "SERVER NOTE"],
       ["system", "SERVER NOTE"],
       ["user", "Hi! I'm Dana."],
       ["user", "My son Leo is in 3rd grade."],
@@ -119,21 +128,21 @@ describe("AI turns", () => {
     const app = await start();
     await app.put("/api/reply-mode", { mode: "auto" });
     const contactId = await app.addLead(PARENT);
-    await app.waitForTexts(PARENT, 1);
+    await app.waitForTexts(PARENT, 2);
 
     app.messages.parentTexts(PARENT, "Do you teach on weekends?");
     app.messages.operatorTypes(PARENT, "Hi, this is Alex! Yes, Saturdays.");
     const held = await app.waitForThread(contactId, "Alex holds the thread", (t) => t.contact.heldByOperator);
-    expect(messagesOf(held).map((m) => m.author)).toEqual(["auto", "parent", "operator"]);
+    expect(messagesOf(held).map((m) => m.author)).toEqual(["auto", "auto", "parent", "operator"]);
     app.messages.parentTexts(PARENT, "Great, Saturday at 10?");
-    await app.waitForThread(contactId, "second parent text stored", (t) => messagesOf(t).length === 4);
+    await app.waitForThread(contactId, "second parent text stored", (t) => messagesOf(t).length === 5);
     app.advanceClock(10);
     await settle();
     expect(app.openai.requests).toEqual([]);
 
     const handedBack = await app.post(`/api/contacts/${contactId}/hand-back`);
     expect(handedBack.body.contact.heldByOperator).toBe(false);
-    await app.waitForTexts(PARENT, 3);
+    await app.waitForTexts(PARENT, 4);
 
     const input = app.openai.requests[0]!.input.map((item) => item.content?.[0]?.text ?? "");
     expect(input[0]).toContain("Alex handed this thread back to you.");
@@ -145,11 +154,11 @@ describe("AI turns", () => {
     const app = await start();
     await app.put("/api/reply-mode", { mode: "auto" });
     const contactId = await app.addLead(PARENT);
-    await app.waitForTexts(PARENT, 1);
+    await app.waitForTexts(PARENT, 2);
     app.openai.planTurn([{ wait: 1_500 }, { call: "send_message", args: { text: "Too late." } }]);
 
     app.messages.parentTexts(PARENT, "Hello");
-    await app.waitForThread(contactId, "parent text stored", (t) => messagesOf(t).length === 2);
+    await app.waitForThread(contactId, "parent text stored", (t) => messagesOf(t).length === 3);
     app.advanceClock(6);
     await until("the turn to start", () => app.openai.requests.length > 0);
     await app.post(`/api/contacts/${contactId}/take-over`);
@@ -157,8 +166,8 @@ describe("AI turns", () => {
       app.openai.requests.some((r) => r.input.some((i) => i.output?.startsWith("Not sent: Alex has taken over"))),
     );
 
-    expect(app.messages.textsTo(PARENT)).toEqual([greeting("en")]);
-    expect(messagesOf(await app.thread(contactId)).map((m) => m.author)).toEqual(["auto", "parent"]);
+    expect(app.messages.textsTo(PARENT)).toEqual(greeting("en"));
+    expect(messagesOf(await app.thread(contactId)).map((m) => m.author)).toEqual(["auto", "auto", "parent"]);
   });
 
   test("an AI text waiting behind a slow send is refused when Alex takes over before it goes out", async () => {
@@ -178,7 +187,7 @@ describe("AI turns", () => {
       app.openai.requests.some((r) => r.input.some((i) => i.output?.startsWith("Not sent: Alex has taken over"))),
     );
 
-    expect(app.messages.textsTo(PARENT)).toEqual([greeting("en")]);
+    expect(app.messages.textsTo(PARENT)).toEqual([greeting("en")[0]]);
     expect(messagesOf(await app.thread(contactId)).map((m) => m.author)).toEqual(["auto", "parent"]);
   });
 
@@ -188,23 +197,24 @@ describe("AI turns", () => {
     await app.put("/api/reply-mode", { mode: "auto" });
     const first = await app.addLead(PARENT);
     const second = await app.addLead(OTHER);
-    await app.waitForTexts(OTHER, 1);
+    await app.waitForTexts(PARENT, 2);
+    await app.waitForTexts(OTHER, 2);
     app.openai.planTurn([{ wait: 1_500 }, { call: "send_message", args: { text: "Hi first parent." } }]);
 
     app.messages.parentTexts(PARENT, "Hello from the first parent");
     app.messages.parentTexts(OTHER, "Hello from the second parent");
-    await app.waitForThread(second, "second parent's text stored", (t) => messagesOf(t).length === 2);
+    await app.waitForThread(second, "second parent's text stored", (t) => messagesOf(t).length === 3);
     app.advanceClock(6);
     await until("the first parent's turn to start", () => app.openai.requests.length > 0);
     app.messages.parentTexts(OTHER, "and one more thing");
-    await app.waitForThread(second, "second parent's burst stored", (t) => messagesOf(t).length === 3);
-    await app.waitForTexts(PARENT, 2);
+    await app.waitForThread(second, "second parent's burst stored", (t) => messagesOf(t).length === 4);
+    await app.waitForTexts(PARENT, 3);
     await settle();
-    expect(app.messages.textsTo(OTHER)).toHaveLength(1);
-    expect(messagesOf(await app.thread(first)).map((m) => m.author)).toEqual(["auto", "parent", "ai"]);
+    expect(app.messages.textsTo(OTHER)).toHaveLength(2);
+    expect(messagesOf(await app.thread(first)).map((m) => m.author)).toEqual(["auto", "auto", "parent", "ai"]);
 
     app.advanceClock(6);
-    await app.waitForTexts(OTHER, 2);
+    await app.waitForTexts(OTHER, 3);
     const secondTurn = app.openai.requests.find((r) => r.input.some((i) => i.content?.[0]?.text === "and one more thing"))!;
     expect(secondTurn.input.filter((i) => i.role === "user").map((i) => i.content?.[0]?.text)).toEqual([
       "Hello from the second parent",
@@ -215,9 +225,9 @@ describe("AI turns", () => {
   test("changing a thread's mode never answers its old texts", async () => {
     const app = await start();
     const contactId = await app.addLead(PARENT);
-    await app.waitForTexts(PARENT, 1);
+    await app.waitForTexts(PARENT, 2);
     app.messages.parentTexts(PARENT, "Old question");
-    await app.waitForThread(contactId, "parent text stored", (t) => messagesOf(t).length === 2);
+    await app.waitForThread(contactId, "parent text stored", (t) => messagesOf(t).length === 3);
 
     const thread = (await app.put(`/api/contacts/${contactId}/reply-mode`, { mode: "auto" })).body;
     expect([thread.contact.replyModeOverride, thread.contact.effectiveReplyMode]).toEqual(["auto", "auto"]);
@@ -226,9 +236,9 @@ describe("AI turns", () => {
     expect(app.openai.requests).toEqual([]);
 
     app.messages.parentTexts(PARENT, "New question");
-    await app.waitForThread(contactId, "new parent text stored", (t) => messagesOf(t).length === 3);
+    await app.waitForThread(contactId, "new parent text stored", (t) => messagesOf(t).length === 4);
     app.advanceClock(6);
-    await app.waitForTexts(PARENT, 2);
+    await app.waitForTexts(PARENT, 3);
     const userTexts = app.openai.requests[0]!.input.filter((i) => i.role === "user").map((i) => i.content?.[0]?.text);
     expect(userTexts).toEqual(["Old question", "New question"]);
   });
@@ -237,23 +247,23 @@ describe("AI turns", () => {
     const app = await start();
     await app.put("/api/reply-mode", { mode: "auto" });
     const contactId = await app.addLead(PARENT);
-    await app.waitForTexts(PARENT, 1);
+    await app.waitForTexts(PARENT, 2);
     app.openai.planTurn([{ call: "send_message", args: { text: "First answer." } }, { fail: 400 }]);
 
     app.messages.parentTexts(PARENT, "When can we start?");
-    await app.waitForThread(contactId, "parent text stored", (t) => messagesOf(t).length === 2);
+    await app.waitForThread(contactId, "parent text stored", (t) => messagesOf(t).length === 3);
     app.advanceClock(6);
-    await app.waitForTexts(PARENT, 2);
+    await app.waitForTexts(PARENT, 3);
     await settle();
     app.advanceClock(31);
     await settle(2_000);
 
-    expect(app.messages.textsTo(PARENT)).toEqual([greeting("en"), "First answer."]);
+    expect(app.messages.textsTo(PARENT)).toEqual([...greeting("en"), "First answer."]);
 
     app.messages.parentTexts(PARENT, "Thanks!");
-    await app.waitForThread(contactId, "new parent text stored", (t) => messagesOf(t).length === 4);
+    await app.waitForThread(contactId, "new parent text stored", (t) => messagesOf(t).length === 5);
     app.advanceClock(6);
-    await app.waitForTexts(PARENT, 3);
+    await app.waitForTexts(PARENT, 4);
     const nextHistory = app.openai.requests.at(-1)!.input;
     const call = nextHistory.find((item) => item.type === "function_call")!;
     expect(nextHistory.find((item) => item.type === "function_call_output" && item.call_id === call.call_id)?.output).toBe("Sent.");
@@ -264,7 +274,7 @@ describe("AI turns", () => {
     const app = await start();
     await app.put("/api/reply-mode", { mode: "auto" });
     const contactId = await app.addLead(PARENT);
-    await app.waitForTexts(PARENT, 1);
+    await app.waitForTexts(PARENT, 2);
     app.openai.planTurn([
       { call: "update_contact", args: { parentName: "Dana", childName: null, childGrade: null, homeAddress: null, notes: null } },
       { fail: 400 },
@@ -273,7 +283,7 @@ describe("AI turns", () => {
     app.openai.planTurn([{ call: "send_message", args: { text: "Sorry for the wait, Dana!" } }]);
 
     app.messages.parentTexts(PARENT, "Hi, I'm Dana.");
-    await app.waitForThread(contactId, "parent text stored", (t) => messagesOf(t).length === 2);
+    await app.waitForThread(contactId, "parent text stored", (t) => messagesOf(t).length === 3);
     app.advanceClock(6);
     await until("first try", () => app.openai.requests.length === 2);
     await settle();
@@ -282,7 +292,7 @@ describe("AI turns", () => {
     await settle();
     app.advanceClock(121);
 
-    expect(await app.waitForTexts(PARENT, 2)).toEqual([greeting("en"), "Sorry for the wait, Dana!"]);
+    expect(await app.waitForTexts(PARENT, 3)).toEqual([...greeting("en"), "Sorry for the wait, Dana!"]);
     expect(eventsOf(await app.thread(contactId))).not.toContain("turn_failed");
   });
 
@@ -290,13 +300,13 @@ describe("AI turns", () => {
     const app = await start();
     await app.put("/api/reply-mode", { mode: "auto" });
     const contactId = await app.addLead(PARENT);
-    await app.waitForTexts(PARENT, 1);
+    await app.waitForTexts(PARENT, 2);
     app.openai.planTurn([{ fail: 400 }]);
     app.openai.planTurn([{ fail: 400 }]);
     app.openai.planTurn([{ fail: 400 }]);
 
     app.messages.parentTexts(PARENT, "Hello?");
-    await app.waitForThread(contactId, "parent text stored", (t) => messagesOf(t).length === 2);
+    await app.waitForThread(contactId, "parent text stored", (t) => messagesOf(t).length === 3);
     app.advanceClock(6);
     await until("first try", () => app.openai.requests.length === 1);
     await settle();
@@ -308,21 +318,21 @@ describe("AI turns", () => {
 
     expect(thread.timeline.at(-1).text).toBe("The AI could not reply after 3 tries.");
     expect((await app.get("/api/state")).body.health.ai).toBe("failing");
-    expect(app.messages.textsTo(PARENT)).toHaveLength(1);
+    expect(app.messages.textsTo(PARENT)).toHaveLength(2);
   });
 
   test("a parent texting during a turn that succeeds on its last try gets three fresh tries", async () => {
     const app = await start();
     await app.put("/api/reply-mode", { mode: "auto" });
     const contactId = await app.addLead(PARENT);
-    await app.waitForTexts(PARENT, 1);
+    await app.waitForTexts(PARENT, 2);
     app.openai.planTurn([{ fail: 400 }]);
     app.openai.planTurn([{ fail: 400 }]);
     app.openai.planTurn([{ wait: 1_500 }, { call: "send_message", args: { text: "Hi! Sorry for the wait." } }]);
     app.openai.planTurn([{ fail: 400 }]);
 
     app.messages.parentTexts(PARENT, "Hello?");
-    await app.waitForThread(contactId, "parent text stored", (t) => messagesOf(t).length === 2);
+    await app.waitForThread(contactId, "parent text stored", (t) => messagesOf(t).length === 3);
     app.advanceClock(6);
     await until("first try", () => app.openai.requests.length === 1);
     await settle();
@@ -332,7 +342,7 @@ describe("AI turns", () => {
     app.advanceClock(121);
     await until("third try", () => app.openai.requests.length === 3);
     app.messages.parentTexts(PARENT, "Are you there?");
-    await app.waitForTexts(PARENT, 2);
+    await app.waitForTexts(PARENT, 3);
     await settle();
     app.advanceClock(6);
     await until("the new text's first try", () => app.openai.requests.length === 5);
@@ -340,7 +350,7 @@ describe("AI turns", () => {
 
     expect(eventsOf(await app.thread(contactId))).not.toContain("turn_failed");
     app.advanceClock(31);
-    expect(await app.waitForTexts(PARENT, 3)).toHaveLength(3);
+    expect(await app.waitForTexts(PARENT, 4)).toHaveLength(4);
   });
 
   test("the AI books lessons in Alex's Lessons calendar, sees his own events there only as busy times, and cannot change them", async () => {
@@ -360,7 +370,7 @@ describe("AI turns", () => {
     });
     await app.put("/api/reply-mode", { mode: "auto" });
     const contactId = await app.addLead(PARENT);
-    await app.waitForTexts(PARENT, 1);
+    await app.waitForTexts(PARENT, 2);
     app.openai.planTurn([
       { call: "read_calendar", args: { from: "2026-11-24T00:00:00-06:00", to: "2026-11-27T00:00:00-06:00" } },
       { call: "create_calendar_event", args: { title: "Free lesson: Leo", start: "2026-11-24T16:00:00-06:00", end: "2026-11-24T17:00:00-06:00", notes: null } },
@@ -369,9 +379,9 @@ describe("AI turns", () => {
     ]);
 
     app.messages.parentTexts(PARENT, "Tuesday at 4 please");
-    await app.waitForThread(contactId, "parent text stored", (t) => messagesOf(t).length === 2);
+    await app.waitForThread(contactId, "parent text stored", (t) => messagesOf(t).length === 3);
     app.advanceClock(6);
-    await app.waitForTexts(PARENT, 2);
+    await app.waitForTexts(PARENT, 3);
     const thread = await app.waitForThread(contactId, "calendar event recorded", (t) => eventsOf(t).includes("calendar_event_created"));
 
     expect(app.calendar.events().map((e) => [e.calendar.name, e.title, e.start])).toEqual([
@@ -418,14 +428,14 @@ describe("Messages", () => {
     const app = await start();
     await app.put("/api/reply-mode", { mode: "auto" });
     const contactId = await app.addLead(PARENT);
-    await app.waitForTexts(PARENT, 1);
+    await app.waitForTexts(PARENT, 2);
 
     app.messages.otherChat([STRANGER], "a private text from someone else");
     app.messages.otherChat([PARENT, STRANGER], "a group chat that includes the parent");
     app.messages.parentTexts(PARENT, "Hi there");
-    await app.waitForThread(contactId, "parent text stored", (t) => messagesOf(t).length === 2);
+    await app.waitForThread(contactId, "parent text stored", (t) => messagesOf(t).length === 3);
     app.advanceClock(6);
-    await app.waitForTexts(PARENT, 2);
+    await app.waitForTexts(PARENT, 3);
 
     expect((await app.get("/api/contacts")).body.contacts.map((c: any) => c.phone)).toEqual([PARENT]);
     expect(messagesOf(await app.thread(contactId)).map((m) => m.text)).not.toContain("a group chat that includes the parent");
@@ -450,10 +460,14 @@ describe("Messages", () => {
     const first = await app.addLead(PARENT);
     const second = await app.addLead(OTHER);
 
-    expect(await app.waitForTexts(OTHER, 1)).toEqual([greeting("en")]);
+    expect(await app.waitForTexts(OTHER, 2)).toEqual(greeting("en"));
     expect(messagesOf(await app.thread(first)).map((m) => m.delivery)).toEqual(["in_doubt"]);
-    const thread = await app.waitForThread(second, "second send recorded", (t) => messagesOf(t)[0]?.delivery === "sent");
-    expect(messagesOf(thread)).toHaveLength(1);
+    const thread = await app.waitForThread(
+      second,
+      "second send recorded",
+      (t) => messagesOf(t).length === 2 && messagesOf(t).every((m: any) => m.delivery === "sent"),
+    );
+    expect(messagesOf(thread)).toHaveLength(2);
   });
 
   test("a send cut off by a restart is in doubt and never sent again", async () => {
@@ -473,9 +487,13 @@ describe("Messages", () => {
     await app.put("/api/reply-mode", { mode: "auto" });
     const contactId = await app.addLead(PARENT);
 
-    const thread = await app.waitForThread(contactId, "echo resolves the send", (t) => messagesOf(t)[0]?.delivery === "sent");
+    const thread = await app.waitForThread(
+      contactId,
+      "echo resolves the send",
+      (t) => messagesOf(t).length === 2 && messagesOf(t).every((m: any) => m.delivery === "sent"),
+    );
     await settle();
-    expect(messagesOf(thread).map((m) => m.author)).toEqual(["auto"]);
+    expect(messagesOf(thread).map((m) => m.author)).toEqual(["auto", "auto"]);
     expect((await app.thread(contactId)).contact.heldByOperator).toBe(false);
   });
 
@@ -483,15 +501,19 @@ describe("Messages", () => {
     const app = await start();
     await app.put("/api/reply-mode", { mode: "auto" });
     const contactId = await app.addLead(PARENT);
-    await app.waitForThread(contactId, "first message sent", (t) => messagesOf(t)[0]?.delivery === "sent");
+    await app.waitForThread(
+      contactId,
+      "first message sent",
+      (t) => messagesOf(t).length === 2 && messagesOf(t).every((m: any) => m.delivery === "sent"),
+    );
     app.messages.planSend("messages_decides_later");
     app.messages.planSend("fails");
     app.openai.planTurn([{ call: "send_message", args: { text: "Tuesday at 4pm works." } }]);
 
     app.messages.parentTexts(PARENT, "When can we start?");
-    await app.waitForThread(contactId, "parent text stored", (t) => messagesOf(t).length === 2);
+    await app.waitForThread(contactId, "parent text stored", (t) => messagesOf(t).length === 3);
     app.advanceClock(6);
-    await app.waitForTexts(PARENT, 2);
+    await app.waitForTexts(PARENT, 3);
     await settle(3_000);
     expect(messagesOf(await app.thread(contactId)).at(-1).delivery).toBe("sending");
 
@@ -499,10 +521,11 @@ describe("Messages", () => {
     const thread = await app.waitForThread(contactId, "Messages failed the text", (t) => messagesOf(t).at(-1)?.delivery === "not_sent");
     expect(messagesOf(thread).map((m) => [m.author, m.delivery, m.route])).toEqual([
       ["auto", "sent", "imessage"],
+      ["auto", "sent", "imessage"],
       ["parent", null, null],
       ["ai", "not_sent", "sms"],
     ]);
-    expect(app.messages.sendsTo(PARENT).map((s) => s.service)).toEqual(["iMessage", "iMessage", "SMS"]);
+    expect(app.messages.sendsTo(PARENT).map((s) => s.service)).toEqual(["iMessage", "iMessage", "iMessage", "SMS"]);
     expect(failureOf("Tuesday at 4pm works.")).toBe("messages_error_4");
     const conversation = await until("the AI to hear back", () =>
       app.openai.requests.flatMap((r) => r.input).find((item) => item.type === "function_call_output") ?? null,
@@ -520,7 +543,11 @@ describe("Messages", () => {
     expect(messagesOf(await app.thread(contactId))[0].delivery).toBe("sending");
 
     app.messages.messagesDecides(PARENT, "delivered");
-    await app.waitForThread(contactId, "Messages delivered the text", (t) => messagesOf(t)[0]?.delivery === "sent");
+    await app.waitForThread(
+      contactId,
+      "Messages delivered the text",
+      (t) => messagesOf(t).length === 2 && messagesOf(t).every((m: any) => m.delivery === "sent"),
+    );
     expect((await app.get("/api/state")).body.health.messagesSend).toBe("ok");
   });
 
@@ -532,10 +559,10 @@ describe("Messages", () => {
 
     app.advanceClock(121);
     const thread = await app.waitForThread(contactId, "send in doubt", (t) => messagesOf(t)[0]?.delivery === "in_doubt");
-    expect(failureOf(greeting("en"))).toBe("messages_unconfirmed");
+    expect(failureOf(greeting("en")[0]!)).toBe("messages_unconfirmed");
     await settle();
     expect(messagesOf(thread)).toHaveLength(1);
-    expect(app.messages.textsTo(PARENT)).toEqual([greeting("en")]);
+    expect(app.messages.textsTo(PARENT)).toEqual([greeting("en")[0]]);
     expect((await app.get("/api/state")).body.health.messagesSend).toBe("untested");
   });
 
@@ -544,18 +571,18 @@ describe("Messages", () => {
     const app = await start({ prepare: ({ messages }) => messages.isOwnNumber(OWN) });
     await app.put("/api/reply-mode", { mode: "auto" });
     const contactId = await app.addLead(OWN);
-    await app.waitForTexts(OWN, 1);
+    await app.waitForTexts(OWN, 2);
 
     app.messages.parentTexts(OWN, "Hello");
-    await app.waitForThread(contactId, "parent text stored", (t) => messagesOf(t).length === 2);
+    await app.waitForThread(contactId, "parent text stored", (t) => messagesOf(t).length === 3);
     app.advanceClock(6);
-    await app.waitForTexts(OWN, 2);
+    await app.waitForTexts(OWN, 3);
     await settle();
     app.advanceClock(6);
     await settle();
 
-    expect(app.messages.read().rows.filter((r) => !r.is_from_me).map((r) => r.text)).toHaveLength(3);
-    expect(messagesOf(await app.thread(contactId)).map((m) => m.author)).toEqual(["auto", "parent", "ai"]);
+    expect(app.messages.read().rows.filter((r) => !r.is_from_me).map((r) => r.text)).toHaveLength(4);
+    expect(messagesOf(await app.thread(contactId)).map((m) => m.author)).toEqual(["auto", "auto", "parent", "ai"]);
     expect(app.openai.requests.filter((r) => r.input.at(-1)?.type === "message")).toHaveLength(1);
   });
 
@@ -568,7 +595,7 @@ describe("Messages", () => {
     await until("imsg to be back", async () => (await app.get("/api/state")).body.health.messagesRead === "ok");
 
     app.advanceClock(11 * 60);
-    app.messages.operatorTypes(PARENT, greeting("en"));
+    app.messages.operatorTypes(PARENT, greeting("en")[0]!);
     const thread = await app.waitForThread(contactId, "Alex holds the thread", (t) => t.contact.heldByOperator);
     expect(messagesOf(thread).map((m) => [m.author, m.delivery])).toEqual([
       ["auto", "in_doubt"],
@@ -618,12 +645,16 @@ describe("blue or green", () => {
   test("a parent with an iPhone gets one blue text", async () => {
     const app = await start();
     const contactId = await app.addLead(PARENT);
-    const thread = await app.waitForThread(contactId, "first message sent", (t) => messagesOf(t)[0]?.delivery === "sent");
+    const thread = await app.waitForThread(
+      contactId,
+      "first message sent",
+      (t) => messagesOf(t).length === 2 && messagesOf(t).every((m: any) => m.delivery === "sent"),
+    );
     app.advanceClock(61);
     await settle();
 
-    expect(messagesOf(thread)[0].route).toBe("imessage");
-    expect(app.messages.sendsTo(PARENT)).toEqual([{ service: "iMessage", text: greeting("en") }]);
+    expect(messagesOf(thread).map((m) => m.route)).toEqual(["imessage", "imessage"]);
+    expect(app.messages.sendsTo(PARENT)).toEqual(greeting("en").map((text) => ({ service: "iMessage", text })));
   });
 
   test("a lead from an Android user agent goes green at once, while an iOS lead still goes blue", async () => {
@@ -636,9 +667,13 @@ describe("blue or green", () => {
     });
     expect(androidLead.status).toBe(200);
     const androidId = androidLead.body.contactId as number;
-    const androidThread = await app.waitForThread(androidId, "Android first message sent", (t) => messagesOf(t)[0]?.delivery === "sent");
-    expect(messagesOf(androidThread)[0].route).toBe("sms");
-    expect(app.messages.sendsTo(PARENT)).toEqual([{ service: "SMS", text: greeting("en") }]);
+    const androidThread = await app.waitForThread(
+      androidId,
+      "Android first message sent",
+      (t) => messagesOf(t).length === 2 && messagesOf(t).every((m: any) => m.delivery === "sent"),
+    );
+    expect(messagesOf(androidThread).map((m) => m.route)).toEqual(["sms", "sms"]);
+    expect(app.messages.sendsTo(PARENT)).toEqual(greeting("en").map((text) => ({ service: "SMS", text })));
 
     const iosLead = await app.post("/api/leads", {
       phone: STRANGER,
@@ -648,9 +683,13 @@ describe("blue or green", () => {
     });
     expect(iosLead.status).toBe(200);
     const iosId = iosLead.body.contactId as number;
-    const iosThread = await app.waitForThread(iosId, "iOS first message sent", (t) => messagesOf(t)[0]?.delivery === "sent");
-    expect(messagesOf(iosThread)[0].route).toBe("imessage");
-    expect(app.messages.sendsTo(STRANGER)).toEqual([{ service: "iMessage", text: greeting("en") }]);
+    const iosThread = await app.waitForThread(
+      iosId,
+      "iOS first message sent",
+      (t) => messagesOf(t).length === 2 && messagesOf(t).every((m: any) => m.delivery === "sent"),
+    );
+    expect(messagesOf(iosThread).map((m) => m.route)).toEqual(["imessage", "imessage"]);
+    expect(app.messages.sendsTo(STRANGER)).toEqual(greeting("en").map((text) => ({ service: "iMessage", text })));
   });
 
   test("a parent without iMessage gets blue, then after a minute exactly one green, and their next text goes green at once", async () => {
@@ -662,23 +701,33 @@ describe("blue or green", () => {
     expect(messagesOf(await app.thread(contactId))[0].delivery).toBe("sending");
 
     app.advanceClock(61);
-    const greened = await app.waitForThread(contactId, "first message sent green", (t) => messagesOf(t)[0]?.delivery === "sent");
-    expect(messagesOf(greened).map((m) => [m.author, m.delivery, m.route])).toEqual([["auto", "sent", "sms"]]);
-    expect(app.messages.sendsTo(PARENT).map((s) => s.service)).toEqual(["iMessage", "SMS"]);
+    const greened = await app.waitForThread(
+      contactId,
+      "first message sent green",
+      (t) => messagesOf(t).length === 2 && messagesOf(t).every((m: any) => m.delivery === "sent"),
+    );
+    expect(messagesOf(greened).map((m) => [m.author, m.delivery, m.route])).toEqual([
+      ["auto", "sent", "sms"],
+      ["auto", "sent", "sms"],
+    ]);
+    expect(app.messages.sendsTo(PARENT).map((s) => s.service)).toEqual(["iMessage", "SMS", "SMS"]);
 
     app.openai.planTurn([{ call: "send_message", args: { text: "Tuesday at 4pm works." } }]);
     app.messages.parentTexts(PARENT, "When can we start?");
-    await app.waitForThread(contactId, "parent text stored", (t) => messagesOf(t).length === 2);
+    await app.waitForThread(contactId, "parent text stored", (t) => messagesOf(t).length === 3);
     app.advanceClock(6);
-    const thread = await app.waitForThread(contactId, "AI text sent", (t) => messagesOf(t)[2]?.delivery === "sent");
+    const thread = await app.waitForThread(contactId, "AI text sent", (t) => messagesOf(t)[3]?.delivery === "sent");
     await settle();
 
+    const [firstPart, secondPart] = greeting("en");
     expect(app.messages.sendsTo(PARENT)).toEqual([
-      { service: "iMessage", text: greeting("en") },
-      { service: "SMS", text: greeting("en") },
+      { service: "iMessage", text: firstPart! },
+      { service: "SMS", text: firstPart! },
+      { service: "SMS", text: secondPart! },
       { service: "SMS", text: "Tuesday at 4pm works." },
     ]);
     expect(messagesOf(thread).map((m) => [m.author, m.route])).toEqual([
+      ["auto", "sms"],
       ["auto", "sms"],
       ["parent", null],
       ["ai", "sms"],
@@ -689,10 +738,14 @@ describe("blue or green", () => {
   test("a blue text Messages fails goes green at once", async () => {
     const app = await start({ prepare: ({ messages }) => messages.planSend("fails") });
     const contactId = await app.addLead(PARENT);
-    const thread = await app.waitForThread(contactId, "first message sent", (t) => messagesOf(t)[0]?.delivery === "sent");
+    const thread = await app.waitForThread(
+      contactId,
+      "first message sent",
+      (t) => messagesOf(t).length === 2 && messagesOf(t).every((m: any) => m.delivery === "sent"),
+    );
 
-    expect(messagesOf(thread)[0].route).toBe("sms");
-    expect(app.messages.sendsTo(PARENT).map((s) => s.service)).toEqual(["iMessage", "SMS"]);
+    expect(messagesOf(thread).map((m) => m.route)).toEqual(["sms", "sms"]);
+    expect(app.messages.sendsTo(PARENT).map((s) => s.service)).toEqual(["iMessage", "SMS", "SMS"]);
     expect((await app.get("/api/state")).body.health.messagesSend).toBe("ok");
   });
 
@@ -700,22 +753,26 @@ describe("blue or green", () => {
     const app = await start();
     await app.put("/api/reply-mode", { mode: "auto" });
     const contactId = await app.addLead(PARENT);
-    await app.waitForThread(contactId, "first message sent", (t) => messagesOf(t)[0]?.delivery === "sent");
+    await app.waitForThread(
+      contactId,
+      "first message sent",
+      (t) => messagesOf(t).length === 2 && messagesOf(t).every((m: any) => m.delivery === "sent"),
+    );
     app.messages.planSend("undelivered");
     app.openai.planTurn([{ call: "send_message", args: { text: "Tuesday at 4pm works." } }]);
 
     app.messages.parentTexts(PARENT, "When can we start?");
-    await app.waitForThread(contactId, "parent text stored", (t) => messagesOf(t).length === 2);
+    await app.waitForThread(contactId, "parent text stored", (t) => messagesOf(t).length === 3);
     app.advanceClock(6);
-    await app.waitForTexts(PARENT, 2);
+    await app.waitForTexts(PARENT, 3);
     await settle(3_000);
     app.advanceClock(61);
-    const thread = await app.waitForThread(contactId, "AI text sent", (t) => messagesOf(t)[2]?.delivery === "sent");
+    const thread = await app.waitForThread(contactId, "AI text sent", (t) => messagesOf(t)[3]?.delivery === "sent");
     app.advanceClock(61);
     await settle();
 
-    expect(messagesOf(thread)[2].route).toBe("imessage");
-    expect(app.messages.sendsTo(PARENT).map((s) => s.service)).toEqual(["iMessage", "iMessage"]);
+    expect(messagesOf(thread)[3].route).toBe("imessage");
+    expect(app.messages.sendsTo(PARENT).map((s) => s.service)).toEqual(["iMessage", "iMessage", "iMessage"]);
   });
 
   test("Alex taking over during the minute stops the green copy, and the text is in doubt", async () => {
@@ -728,7 +785,7 @@ describe("blue or green", () => {
     const thread = await app.waitForThread(contactId, "send in doubt", (t) => messagesOf(t)[0]?.delivery === "in_doubt");
     await settle();
 
-    expect(failureOf(greeting("en"))).toBe("not_delivered");
+    expect(failureOf(greeting("en")[0]!)).toBe("not_delivered");
     expect(messagesOf(thread)[0].route).toBe("imessage");
     expect(app.messages.sendsTo(PARENT).map((s) => s.service)).toEqual(["iMessage"]);
   });
@@ -775,7 +832,7 @@ describe("the phone app's API", () => {
     const app = await start();
     const first = await app.addLead(PARENT);
     const second = await app.addLead("+14695550199");
-    await app.waitForTexts(PARENT, 1);
+    await app.waitForTexts(PARENT, 2);
 
     const closed = await app.put(`/api/contacts/${first}/closed`, { closed: true });
     expect(closed.body.contact.closed).toBe(true);
@@ -857,7 +914,7 @@ describe("Meta Conversions API", () => {
       const leadReply = await app.post("/api/leads", { phone: PARENT, language: "en", attribution });
       expect(leadReply.status).toBe(200);
       const contactId = leadReply.body.contactId as number;
-      await app.waitForTexts(PARENT, 1);
+      await app.waitForTexts(PARENT, 2);
       await app.waitForThread(contactId, "meta lead event recorded", (t) => eventsOf(t).includes("meta_event_sent"));
 
       expect(received).toHaveLength(1);
@@ -884,9 +941,9 @@ describe("Meta Conversions API", () => {
         { call: "send_message", args: { text: "Booked!" } },
       ]);
       app.messages.parentTexts(PARENT, "Tuesday at 4 works");
-      await app.waitForThread(contactId, "parent text stored", (t) => messagesOf(t).length === 2);
+      await app.waitForThread(contactId, "parent text stored", (t) => messagesOf(t).length === 3);
       app.advanceClock(6);
-      await app.waitForTexts(PARENT, 2);
+      await app.waitForTexts(PARENT, 3);
       await app.waitForThread(
         contactId,
         "meta schedule event recorded",
@@ -948,40 +1005,40 @@ describe("follow-ups and next-day nudges", () => {
     const app = await start();
     await app.put("/api/reply-mode", { mode: "auto" });
     const contactId = await app.addLead(PARENT);
-    await app.waitForTexts(PARENT, 1);
+    await app.waitForTexts(PARENT, 2);
 
     app.openai.planTurn([
       { call: "send_message", args: { text: "It's $50 per class." } },
-      { call: "schedule_follow_up", args: { reason: "answered price, offer open times" } },
+      { call: "schedule_follow_up", args: { reason: "answered price, grade unknown: ask grade" } },
     ]);
     app.messages.parentTexts(PARENT, "How much is it?");
-    await app.waitForThread(contactId, "question recorded", (t) => messagesOf(t).length === 2);
+    await app.waitForThread(contactId, "question recorded", (t) => messagesOf(t).length === 3);
     app.advanceClock(6);
-    await app.waitForTexts(PARENT, 2);
+    await app.waitForTexts(PARENT, 3);
     await app.waitForThread(contactId, "first follow-up scheduled", (t) => eventsOf(t).includes("follow_up_scheduled"));
 
     app.openai.planTurn([
-      { call: "schedule_follow_up", args: { reason: "parent said ok after price, offer open times" } },
+      { call: "schedule_follow_up", args: { reason: "answered follow-up question, grade unknown: ask grade" } },
     ]);
     app.messages.parentTexts(PARENT, "ok");
-    await app.waitForThread(contactId, "flat ok recorded", (t) => messagesOf(t).length === 4);
+    await app.waitForThread(contactId, "flat ok recorded", (t) => messagesOf(t).length === 5);
     app.advanceClock(6);
     await app.waitForThread(
       contactId,
       "second follow-up scheduled silently",
       (t) => eventsOf(t).filter((e) => e === "follow_up_scheduled").length === 2,
     );
-    expect(app.messages.textsTo(PARENT)).toHaveLength(2);
+    expect(app.messages.textsTo(PARENT)).toHaveLength(3);
 
     app.openai.planTurn([
       {
         call: "send_message",
-        args: { text: "Anything else I can help answer for you? If not, I have slots open Thursday at 5 or Saturday at 2." },
+        args: { text: "I want to make sure this would be a good fit. What grade is your child in?" },
       },
       { call: "schedule_follow_up", args: { reason: "should be refused" } },
     ]);
     app.advanceClock(155);
-    await app.waitForTexts(PARENT, 3);
+    await app.waitForTexts(PARENT, 4);
     await until("chained follow-up refusal recorded", () =>
       db()
         .query<{ output: string | null }, []>(
@@ -995,25 +1052,25 @@ describe("follow-ups and next-day nudges", () => {
     const followUpPrompt = app.openai.requests.at(-1)?.input.find(
       (item) => item.role === "system" && item.content?.[0]?.text.includes("2.5 minutes passed"),
     );
-    expect(followUpPrompt?.content?.[0]?.text).toContain("parent said ok after price, offer open times");
+    expect(followUpPrompt?.content?.[0]?.text).toContain("answered follow-up question, grade unknown: ask grade");
 
     const otherId = await app.addLead(STRANGER);
-    await app.waitForTexts(STRANGER, 1);
+    await app.waitForTexts(STRANGER, 2);
     app.openai.planTurn([
       { call: "send_message", args: { text: "Four classes." } },
       { call: "schedule_follow_up", args: { reason: "answered length" } },
     ]);
     app.messages.parentTexts(STRANGER, "How long is it?");
-    await app.waitForThread(otherId, "stranger question recorded", (t) => messagesOf(t).length === 2);
+    await app.waitForThread(otherId, "stranger question recorded", (t) => messagesOf(t).length === 3);
     app.advanceClock(6);
-    await app.waitForTexts(STRANGER, 2);
+    await app.waitForTexts(STRANGER, 3);
     await app.waitForThread(otherId, "stranger follow-up scheduled", (t) => eventsOf(t).includes("follow_up_scheduled"));
 
     await app.post(`/api/contacts/${otherId}/take-over`);
     app.advanceClock(200);
     await settle();
-    expect(app.messages.textsTo(STRANGER)).toHaveLength(2);
-    expect(app.messages.textsTo(PARENT)).toHaveLength(3);
+    expect(app.messages.textsTo(STRANGER)).toHaveLength(3);
+    expect(app.messages.textsTo(PARENT)).toHaveLength(4);
   });
 
   test("an unanswered lead gets one next-day nudge in the opposite local time window, while a replied lead never gets nudged", async () => {
@@ -1023,17 +1080,22 @@ describe("follow-ups and next-day nudges", () => {
 
     const app = await start();
     await app.put("/api/reply-mode", { mode: "auto" });
-    const silentId = await app.addLead(PARENT, "en");
+    const silentId = await app.addLead(PARENT, "en", "Sarah Kim");
     const repliedId = await app.addLead(STRANGER, "ko");
-    await app.waitForTexts(PARENT, 1);
-    await app.waitForTexts(STRANGER, 1);
-    await app.waitForThread(silentId, "first message delivered", (t) => messagesOf(t)[0]?.delivery === "sent");
+    const koCount = greeting("ko").length;
+    await app.waitForTexts(PARENT, 2);
+    await app.waitForTexts(STRANGER, koCount);
+    await app.waitForThread(
+      silentId,
+      "first message delivered",
+      (t) => messagesOf(t).length === 2 && messagesOf(t).every((m: any) => m.delivery === "sent"),
+    );
 
     app.openai.planTurn([{ call: "send_message", args: { text: "네, 목요일 오후 5시 어떠세요?" } }]);
     app.messages.parentTexts(STRANGER, "네 시간 잡아볼게요");
-    await app.waitForThread(repliedId, "replied parent stored", (t) => messagesOf(t).length === 2);
+    await app.waitForThread(repliedId, "replied parent stored", (t) => messagesOf(t).length === koCount + 1);
     app.advanceClock(6);
-    await app.waitForTexts(STRANGER, 2);
+    await app.waitForTexts(STRANGER, koCount + 1);
 
     const dueRow = db()
       .query<{ nudge_due_at: string | null }, [number]>("SELECT nudge_due_at FROM contacts WHERE id = ?")
@@ -1042,14 +1104,14 @@ describe("follow-ups and next-day nudges", () => {
     const waitSeconds = Math.max(1, Math.ceil((Date.parse(dueRow!.nudge_due_at!) - Date.now()) / 1000) + 5);
     app.advanceClock(waitSeconds);
 
-    const silentTexts = await app.waitForTexts(PARENT, 2);
-    expect(silentTexts).toEqual([greeting("en"), nudgeFor("en")]);
+    const silentTexts = await app.waitForTexts(PARENT, 3);
+    expect(silentTexts).toEqual([...greeting("en", "Sarah Kim"), nudgeFor("en", "Sarah Kim")]);
     await settle();
-    expect(app.messages.textsTo(STRANGER)).toHaveLength(2);
+    expect(app.messages.textsTo(STRANGER)).toHaveLength(koCount + 1);
 
     await app.restart();
     app.advanceClock(3_600);
     await settle();
-    expect(app.messages.textsTo(PARENT)).toHaveLength(2);
+    expect(app.messages.textsTo(PARENT)).toHaveLength(3);
   });
 });

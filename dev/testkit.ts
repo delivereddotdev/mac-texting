@@ -81,8 +81,12 @@ export async function startTestService(
     post: (path: string, body?: unknown) => call("POST", path, body),
     put: (path: string, body: unknown) => call("PUT", path, body),
     thread: async (contactId: number) => (await call("GET", `/api/contacts/${contactId}`)).body,
-    async addLead(phone: string, language?: string): Promise<number> {
-      const reply = await call("POST", "/api/leads", { phone, ...(language === undefined ? {} : { language }) });
+    async addLead(phone: string, language?: string, name?: string): Promise<number> {
+      const reply = await call("POST", "/api/leads", {
+        phone,
+        ...(language === undefined ? {} : { language }),
+        ...(name === undefined ? {} : { name }),
+      });
       if (reply.status !== 200) throw new Error(`lead refused: ${reply.status}`);
       return reply.body.contactId as number;
     },

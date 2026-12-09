@@ -316,6 +316,7 @@ describe("website lead handoff", () => {
         [phone]: JSON.stringify({
           language: "en",
           requestedAt: "2026-11-23T10:00:00.000Z",
+          name: "Sarah Kim",
           ...attribution,
         }),
       },
@@ -338,9 +339,11 @@ describe("website lead handoff", () => {
       await Effect.runPromise(drainQueue.pipe(Effect.provide(Layer.merge(queueLayer, botLayer))));
 
       expect(handedOff).toHaveLength(1);
+      expect(handedOff[0]!.name).toBe("Sarah Kim");
       expect(handedOff[0]!.attribution).toEqual(attribution);
       const stored = JSON.parse(upstash.leads.get(phone)!);
       expect(typeof stored.handedOffAt).toBe("string");
+      expect(stored.name).toBe("Sarah Kim");
       expect(stored.fbp).toBe(attribution.fbp);
       expect(stored.fbc).toBe(attribution.fbc);
       expect(stored.eventId).toBe(attribution.eventId);

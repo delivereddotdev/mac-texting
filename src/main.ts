@@ -4,7 +4,7 @@ import { loadConfig, servicePort } from "./config.ts";
 import { becomeResponsibleProcess, exitWhenOrphaned } from "./host/index.ts";
 import { startService } from "./service.ts";
 
-const USAGE = `usage: mac-texting [serve | check | add-lead <phone> [language] | send-purchase <phone> <value> [currency] [--email <email>] [--event-id <id>] [--test-code <code>] | authorize-calendar]`;
+const USAGE = `usage: mac-texting [serve | check | add-lead <phone> [language] [--name <name>] | send-purchase <phone> <value> [currency] [--email <email>] [--event-id <id>] [--test-code <code>] | authorize-calendar]`;
 
 async function serve(): Promise<void> {
   await becomeResponsibleProcess();
@@ -18,12 +18,24 @@ async function serve(): Promise<void> {
   process.on("SIGINT", () => void shutdown());
 }
 
-async function addLead(phone: string | undefined, language: string | undefined): Promise<void> {
+async function addLead(args: string[]): Promise<void> {
+  const positional: string[] = [];
+  let name: string | undefined;
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i]!;
+    if (arg === "--name") name = args[++i];
+    else positional.push(arg);
+  }
+  const [phone, language] = positional;
   if (phone === undefined) throw new Error(USAGE);
   const response = await fetch(`http://127.0.0.1:${servicePort()}/api/leads`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ phone, ...(language === undefined ? {} : { language }) }),
+    body: JSON.stringify({
+      phone,
+      ...(language === undefined ? {} : { language }),
+      ...(name === undefined ? {} : { name }),
+    }),
   });
   console.log(response.status, await response.text());
   if (!response.ok) process.exitCode = 1;
@@ -79,7 +91,7 @@ async function main(argv: string[]): Promise<void> {
       if (!(await runCheck())) process.exitCode = 1;
       return;
     case "add-lead":
-      return addLead(rest[0], rest[1]);
+      return addLead(rest);
     case "send-purchase":
       return sendPurchase(rest);
     case "authorize-calendar":

@@ -1,7 +1,7 @@
 import type { Author, Delivery, Health, ReplyMode } from "./api.ts";
 
 export const REPLY_MODES: { mode: ReplyMode; name: string; meaning: string }[] = [
-  { mode: "auto", name: "Auto", meaning: "The AI answers parents until a lesson is set." },
+  { mode: "auto", name: "Auto", meaning: "The AI answers parents until a consult or free lesson is set." },
   {
     mode: "first_only",
     name: "First only",

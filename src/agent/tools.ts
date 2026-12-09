@@ -193,7 +193,7 @@ export function turnTools(turn: Turn): Tool[] {
     tool({
       name: "schedule_follow_up",
       description:
-        "Schedule a one-time 2.5-minute follow-up if the parent stays quiet after you answer a question or after a flat acknowledgment like 'ok' or 'got it'.",
+        "Schedule a one-time 2.5-minute follow-up if the parent stays quiet after you answer an info question without asking a question of your own.",
       parameters: z.object({
         reason: z.string().min(1).describe("Short English note on what to follow up on if the parent stays quiet."),
       }),

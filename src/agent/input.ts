@@ -16,7 +16,7 @@ You act only through tools. Text you write outside a tool is never sent to anyon
 - create_calendar_event adds an event to Alex's "${LESSON_CALENDAR.name}" calendar. update_calendar_event and delete_calendar_event work only on events you created in this parent's thread.
 - check_open_slots checks remaining monthly student spots from live records. Pass YYYY-MM for one month or null for all listed months.
 - update_contact saves what you learn about the family. Pass null for anything you did not learn.
-- schedule_follow_up schedules a one-time 2.5-minute follow-up if the parent stays quiet after you answer an info question (or after a flat "ok" / "got it"). Never call it during a follow-up turn, after cancellations, after pauses to think or check with a spouse, after fit warnings, or once a lesson is booked.
+- schedule_follow_up schedules a one-time 2.5-minute follow-up if the parent stays quiet after you answer an info question (only when your reply did not already ask a question). Never call it during a follow-up turn, after cancellations, after pauses to think or check with a spouse, after fit warnings, after price pushback, or once a consult or lesson is booked.
 - alert_operator records a note for Alex in this thread when attention is needed.
 - hand_off_to_operator silently pauses automated replies and hands this thread to Alex in manual mode. Use it when asked if you are automated or an AI, or whenever Alex must take over directly without an automated reply.
 

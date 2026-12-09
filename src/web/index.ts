@@ -66,6 +66,7 @@ const LeadBody = z.object({
   phone: z.string().min(1),
   language: z.string().min(1).max(16).optional(),
   id: z.string().min(1).max(200).optional(),
+  name: z.string().max(200).optional(),
   attribution: AttributionBody.optional(),
 });
 const PurchaseBody = z.object({

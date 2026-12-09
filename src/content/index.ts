@@ -11,10 +11,31 @@ const SETTINGS = "prompt/settings.json";
 const GREETINGS = "knowledge/greetings";
 const FALLBACK_LANGUAGE = "en";
 const NEXT_DAY_NUDGES: Record<string, string> = {
-  en: "Are you still interested in the free lesson for your child?",
+  en: "Do you still have questions about the class?",
   ko: "안녕하세요! 수업에 대해 더 궁금하신 점이 있으세요?",
   zh: "您好！关于课程，您还有什么想问的吗？",
 };
+
+const LATIN_NAME_RE = /^[A-Za-z][A-Za-z'’-]*$/;
+
+function displayGreetingName(parentName: string | null | undefined): string | null {
+  const cleaned = parentName?.trim().replace(/\s+/g, " ") ?? "";
+  if (!cleaned) return null;
+  const parts = cleaned.split(" ");
+  if (parts.length > 1 && parts.every((part) => LATIN_NAME_RE.test(part))) {
+    return parts[0]!;
+  }
+  return cleaned;
+}
+
+function interpolateName(template: string, parentName?: string | null): string {
+  if (!template.includes("{{name}}")) return template;
+  const name = displayGreetingName(parentName);
+  if (name === null) {
+    return template.replace(/(\bHey|\bHi)\s+\{\{name\}\},/g, "$1,").replace(/\s*\{\{name\}\}\s*/g, " ").trim();
+  }
+  return template.replaceAll("{{name}}", name);
+}
 
 const ModelSettings = z.object({ model: z.string().min(1), reasoningEffort: z.string().min(1) });
 export type ModelSettings = z.infer<typeof ModelSettings>;
@@ -42,10 +63,23 @@ export function greetingFor(language: string): ContentFile {
   return readContentFile(usable ? own : `${GREETINGS}/${FALLBACK_LANGUAGE}.md`);
 }
 
-export function nudgeFor(language: string): string {
+export function greetingMessagesFor(language: string, parentName?: string | null): string[] {
+  const raw = greetingFor(language).text;
+  return renderGreetingParts(raw, parentName);
+}
+
+export function renderGreetingParts(raw: string, parentName?: string | null): string[] {
+  return raw
+    .split(/\n\s*\n/)
+    .map((part) => interpolateName(part.trim(), parentName))
+    .filter((part) => part.length > 0);
+}
+
+export function nudgeFor(language: string, parentName?: string | null): string {
   const normalized = language.trim().toLowerCase();
   const base = normalized.split("-")[0] ?? FALLBACK_LANGUAGE;
-  return NEXT_DAY_NUDGES[normalized] ?? NEXT_DAY_NUDGES[base] ?? NEXT_DAY_NUDGES[FALLBACK_LANGUAGE]!;
+  const template = NEXT_DAY_NUDGES[normalized] ?? NEXT_DAY_NUDGES[base] ?? NEXT_DAY_NUDGES[FALLBACK_LANGUAGE]!;
+  return interpolateName(template, parentName);
 }
 
 export function placeholderFiles(): string[] {

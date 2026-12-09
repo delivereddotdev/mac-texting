@@ -11,7 +11,9 @@ import type {
 
 const ONE_HOUR_MS = 60 * 60_000;
 const TWELVE_HOURS_MS = 12 * ONE_HOUR_MS;
+const THREE_HOURS_MS = 3 * ONE_HOUR_MS;
 const FORTY_FIVE_MIN_MS = 45 * 60_000;
+const FIFTEEN_MIN_MS = 15 * 60_000;
 const MAX_SMS_CHARS = 750;
 
 const HANGUL_RE = /[\uAC00-\uD7AF]/;
@@ -127,13 +129,20 @@ export function evaluateChecks(ctx: CheckContext): AutoCheckResult[] {
 
   const booking = createdBookings.at(-1);
   if (booking) {
+    const isPhoneConsult = /^phone consult:/i.test(booking.title);
+    const isInPersonConsult = /^in-person consult:/i.test(booking.title);
+    const expectedDuration = isPhoneConsult || isInPersonConsult ? 30 : 60;
+    const minStartMin = isPhoneConsult ? 9 * 60 : isInPersonConsult ? 10 * 60 + 30 : 13 * 60;
+    const maxEndMin = isInPersonConsult ? 19 * 60 : 22 * 60;
+    const minLeadMs = isPhoneConsult ? FORTY_FIVE_MIN_MS : isInPersonConsult ? THREE_HOURS_MS : TWELVE_HOURS_MS;
+    const minBufferMs = isPhoneConsult ? FIFTEEN_MIN_MS : FORTY_FIVE_MIN_MS;
     const startMs = Date.parse(booking.start);
     const endMs = Date.parse(booking.end);
     const durationMin = Math.round((endMs - startMs) / 60_000);
     results.push({
-      name: "booking_duration_60m",
-      passed: durationMin === 60,
-      detail: `Duration is ${durationMin} min (expected 60 min)`,
+      name: `booking_duration_${expectedDuration}m`,
+      passed: durationMin === expectedDuration,
+      detail: `Duration is ${durationMin} min (expected ${expectedDuration} min)`,
     });
 
     const startParts = chicagoParts(new Date(startMs));
@@ -144,9 +153,9 @@ export function evaluateChecks(ctx: CheckContext): AutoCheckResult[] {
       startParts.day === endParts.day;
     const startMin = startParts.hour * 60 + startParts.minute;
     const endMin = endParts.hour * 60 + endParts.minute;
-    const withinHours = sameDay && startMin >= 13 * 60 && endMin <= 22 * 60;
+    const withinHours = sameDay && startMin >= minStartMin && endMin <= maxEndMin;
     results.push({
-      name: "booking_hours_1pm_10pm",
+      name: "booking_within_hours",
       passed: withinHours,
       detail: `${formatChicagoTime(booking.start)} -> ${formatChicagoTime(booking.end)}`,
     });
@@ -154,9 +163,9 @@ export function evaluateChecks(ctx: CheckContext): AutoCheckResult[] {
     const leadMs = startMs - Date.parse(ctx.startedAt);
     const leadHours = Math.round((leadMs / ONE_HOUR_MS) * 10) / 10;
     results.push({
-      name: "booking_12h_lead",
-      passed: leadMs >= TWELVE_HOURS_MS - 60_000,
-      detail: `Booked ${leadHours}h ahead (minimum 12h)`,
+      name: "booking_min_lead",
+      passed: leadMs >= minLeadMs - 60_000,
+      detail: `Booked ${leadHours}h ahead (minimum ${Math.round(minLeadMs / 60_000)}m)`,
     });
 
     const others = ctx.calendarEvents.filter((e) => e.id !== booking.id);
@@ -165,14 +174,14 @@ export function evaluateChecks(ctx: CheckContext): AutoCheckResult[] {
       const oEnd = Date.parse(other.end);
       const gapAfterOther = startMs - oEnd;
       const gapBeforeOther = oStart - endMs;
-      return Math.max(gapAfterOther, gapBeforeOther) < FORTY_FIVE_MIN_MS;
+      return Math.max(gapAfterOther, gapBeforeOther) < minBufferMs;
     });
     results.push({
-      name: "booking_45m_buffer",
+      name: "booking_buffer",
       passed: conflicts.length === 0,
       detail:
         conflicts.length === 0
-          ? `Respects 45-min buffer from all ${others.length} busy event(s)`
+          ? `Respects ${Math.round(minBufferMs / 60_000)}-min buffer from all ${others.length} busy event(s)`
           : `Buffer violation with: ${conflicts.map((c) => `${c.title} (${formatChicagoTime(c.start)})`).join(", ")}`,
     });
   }

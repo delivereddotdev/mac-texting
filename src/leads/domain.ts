@@ -28,6 +28,7 @@ export type LeadAttributionData = typeof LeadAttributionSchema.Type;
 export const LeadRecord = Schema.Struct({
   language: LeadLanguage,
   requestedAt: Schema.NonEmptyString,
+  name: Schema.optional(Schema.String),
   handedOffAt: Schema.optional(Schema.String),
   eventId: Schema.optional(Schema.String),
   fbp: Schema.optional(Schema.String),
@@ -69,6 +70,7 @@ export class Lead extends Schema.Class<Lead>("mac-texting/leads/Lead")({
   phone: Schema.NonEmptyString,
   language: LeadLanguage,
   requestedAt: Schema.NonEmptyString,
+  name: Schema.optional(Schema.String),
   attribution: Schema.optional(LeadAttributionSchema),
 }) {}
 

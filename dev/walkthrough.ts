@@ -96,14 +96,14 @@ async function main(): Promise<void> {
   await api("PUT", "/api/reply-mode", { mode: "auto" });
   step("app-wide replies set to auto");
 
-  const added = Bun.spawnSync(["bun", join(REPO, "src/main.ts"), "add-lead", PARENT, "en"], { env });
+  const added = Bun.spawnSync(["bun", join(REPO, "src/main.ts"), "add-lead", PARENT, "en", "--name", "Dana"], { env });
   expect(added.exitCode === 0, "add-lead to succeed");
   const contactId = (await api("GET", "/api/contacts")).contacts[0].id as number;
-  const first = await until("the first message", () => messages.textsTo(PARENT)[0]);
-  step(`add-lead sent the fixed first message: "${first}"`);
+  await until("both parts of the first message", () => messages.textsTo(PARENT).length === 2);
+  step(`add-lead sent the two-part first message: "${messages.textsTo(PARENT).join(" / ")}"`);
 
   await parentTexts(contactId, "Hi! I'm Dana. My son Leo is in 3rd grade. What times do you have next week?");
-  const reply = await until("the AI's reply", () => messages.textsTo(PARENT)[1], realOpenAI ? 90_000 : 15_000);
+  const reply = await until("the AI's reply", () => messages.textsTo(PARENT)[2], realOpenAI ? 90_000 : 15_000);
   step(`the parent replied and the AI texted back: "${reply}"`);
   const afterFirstTurn = await thread(contactId);
   step(`thread authors: ${afterFirstTurn.timeline.filter((i: any) => i.kind === "message").map((i: any) => i.author).join(", ")}`);
@@ -120,10 +120,10 @@ async function main(): Promise<void> {
   await api("POST", `/api/contacts/${contactId}/take-over`);
   await parentTexts(contactId, "Actually, can Alex call me?");
   await Bun.sleep(7_000);
-  expect(messages.textsTo(PARENT).length === 2, "no AI text while Alex holds the thread");
+  expect(messages.textsTo(PARENT).length === 3, "no AI text while Alex holds the thread");
   step("take over: the parent texted and the AI stayed quiet");
   await api("POST", `/api/contacts/${contactId}/hand-back`);
-  await until("the AI to answer after hand back", () => messages.textsTo(PARENT).length === 3);
+  await until("the AI to answer after hand back", () => messages.textsTo(PARENT).length === 4);
   step("hand back: the AI answered the parent's waiting text");
 
   messages.planSend("hang");
@@ -155,10 +155,10 @@ async function main(): Promise<void> {
   calendar.setDelay(0);
   step("killed the service with SIGKILL in the middle of a turn, while the calendar was being read");
   await startServe();
-  await until("the repaired turn to answer", () => messages.textsTo(PARENT).length === 5, 20_000);
+  await until("the repaired turn to answer", () => messages.textsTo(PARENT).length === 6, 20_000);
   await Bun.sleep(3_000);
   const texts = messages.textsTo(PARENT);
-  expect(texts.length === 5, "exactly one answer to that parent text");
+  expect(texts.length === 6, "exactly one answer to that parent text");
   expect(!texts.includes("This text belongs to the turn that was cut off."), "the cut-off turn's text never to go out");
   const repairedInput = standIn.requests.at(-2)?.input.map((i) => i.content?.[0]?.text ?? i.output ?? "") ?? [];
   expect(repairedInput.some((t) => t.includes("Your previous turn was cut off")), "the rerun to be told about the cut");

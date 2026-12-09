@@ -33,6 +33,7 @@ export { hasMetaEventSent, recordMetaEvent } from "./events.ts";
 export { CONTACT_FIELDS } from "./fields.ts";
 export { parsePhone } from "./phone.ts";
 export {
+  beginFirstFollowUpText,
   beginFirstText,
   beginNudgeText,
   dueFirstMessages,
