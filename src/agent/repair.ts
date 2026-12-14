@@ -1,7 +1,12 @@
 import type { AgentInputItem } from "@openai/agents";
 import { deliveryOfSend, type ContactId } from "../conversations/index.ts";
 import { turnTag } from "./input.ts";
-import { appendConversationItems, conversationItems, recordedToolOutput, type TurnRow } from "./turns.ts";
+import {
+  appendConversationItems,
+  conversationItems,
+  recordedToolOutput,
+  type TurnRow,
+} from "./turns.ts";
 
 type StoredItem = {
   type?: string;
@@ -45,7 +50,9 @@ export function repairConversation(
   }
   const systemTexts = items.filter((item) => item.role === "system").map(textOf);
   const inputStored = new Set(
-    unsettled.filter((turn) => systemTexts.some((text) => text.includes(turnTag(turn.id)))).map((turn) => turn.id),
+    unsettled
+      .filter((turn) => systemTexts.some((text) => text.includes(turnTag(turn.id))))
+      .map((turn) => turn.id),
   );
   return { inputStored, filledCalls: open.length };
 }
@@ -67,7 +74,9 @@ function textOf(item: StoredItem): string {
   if (!Array.isArray(item.content)) return "";
   return item.content
     .map((part: unknown) =>
-      part !== null && typeof part === "object" && "text" in part && typeof part.text === "string" ? part.text : "",
+      part !== null && typeof part === "object" && "text" in part && typeof part.text === "string"
+        ? part.text
+        : "",
     )
     .join(" ");
 }

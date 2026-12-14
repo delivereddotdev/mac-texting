@@ -1,12 +1,31 @@
 import { isoAfterSeconds, nextDayNudgeIso, nowIso } from "../clock.ts";
 import { config } from "../config.ts";
 import { db, inTransaction } from "../store/index.ts";
-import { aiMayAct, contactRow, effectiveReplyMode, findContactByPhone, getThread, replyMode } from "./contacts.ts";
+import {
+  aiMayAct,
+  contactRow,
+  effectiveReplyMode,
+  findContactByPhone,
+  getThread,
+  replyMode,
+} from "./contacts.ts";
 import { addEvent } from "./events.ts";
 import { claimEcho, deliveryOfSend, insertSend, isCopyOfOwnText, isKnownGuid } from "./sends.ts";
-import type { ContactId, IncomingRow, LeadAttribution, Phone, ReplyMode, SendTicket, Thread } from "./types.ts";
+import type {
+  ContactId,
+  IncomingRow,
+  LeadAttribution,
+  Phone,
+  ReplyMode,
+  SendTicket,
+  Thread,
+} from "./types.ts";
 
-const MODE_NAMES: Record<ReplyMode, string> = { auto: "Auto", first_only: "First only", off: "Off" };
+const MODE_NAMES: Record<ReplyMode, string> = {
+  auto: "Auto",
+  first_only: "First only",
+  off: "Off",
+};
 
 function serializeAttribution(attribution: LeadAttribution | null | undefined): string | null {
   if (!attribution) return null;
@@ -41,7 +60,10 @@ export function recordLead(lead: {
     const existing = findContactByPhone(lead.phone);
     if (existing !== null) {
       if (attributionJson !== null) {
-        db().run("UPDATE contacts SET attribution = ? WHERE id = ? AND attribution IS NULL", [attributionJson, existing]);
+        db().run("UPDATE contacts SET attribution = ? WHERE id = ? AND attribution IS NULL", [
+          attributionJson,
+          existing,
+        ]);
       }
       if (parentName !== null) {
         const row = contactRow(existing);
@@ -50,13 +72,18 @@ export function recordLead(lead: {
           try {
             const parsed = JSON.parse(row.fields) as Record<string, unknown>;
             fields = Object.fromEntries(
-              Object.entries(parsed).filter((entry): entry is [string, string] => typeof entry[1] === "string"),
+              Object.entries(parsed).filter(
+                (entry): entry is [string, string] => typeof entry[1] === "string",
+              ),
             );
           } catch {
             fields = {};
           }
           fields.parentName = parentName;
-          db().run("UPDATE contacts SET fields = ? WHERE id = ?", [JSON.stringify(fields), existing]);
+          db().run("UPDATE contacts SET fields = ? WHERE id = ?", [
+            JSON.stringify(fields),
+            existing,
+          ]);
         }
       }
       addEvent(existing, "lead_repeated", "Signed up on the website again. Nothing was sent.", {
@@ -77,12 +104,19 @@ export function recordLead(lead: {
     const contact = contactRow(contactId);
     if (contact === null) throw new Error("The new contact vanished.");
     if (effectiveReplyMode(contact) === "off") {
-      addEvent(contactId, "first_message_skipped", "Replies were off, so the first message was not sent.");
+      addEvent(
+        contactId,
+        "first_message_skipped",
+        "Replies were off, so the first message was not sent.",
+      );
       return { contactId, created: true, firstMessage: null };
     }
     const delaySeconds = config().firstTextDelaySeconds;
     if (delaySeconds > 0) {
-      db().run("UPDATE contacts SET first_message_due_at = ? WHERE id = ?", [isoAfterSeconds(delaySeconds), contactId]);
+      db().run("UPDATE contacts SET first_message_due_at = ? WHERE id = ?", [
+        isoAfterSeconds(delaySeconds),
+        contactId,
+      ]);
       return { contactId, created: true, firstMessage: null };
     }
     const firstMessage = insertSend(contact, "auto", `first:${contactId}`, lead.greeting, null);
@@ -98,7 +132,11 @@ export function recordLead(lead: {
   });
 }
 
-export function dueFirstMessages(): { contactId: ContactId; siteLanguage: string; parentName: string | null }[] {
+export function dueFirstMessages(): {
+  contactId: ContactId;
+  siteLanguage: string;
+  parentName: string | null;
+}[] {
   return db()
     .query<{ id: ContactId; site_language: string; fields: string }, [string]>(
       "SELECT id, site_language, fields FROM contacts WHERE first_message_due_at IS NOT NULL AND first_message_due_at <= ? ORDER BY first_message_due_at, id",
@@ -115,7 +153,11 @@ export function beginFirstFollowUpText(
   contactId: ContactId,
   part: number,
   text: string,
-): { ticket: SendTicket } | { declined: "already_sent" | "missing" | "operator_holds" | "replies_off" | "already_replied" } {
+):
+  | { ticket: SendTicket }
+  | {
+      declined: "already_sent" | "missing" | "operator_holds" | "replies_off" | "already_replied";
+    } {
   return inTransaction(() => {
     const key = `first:${contactId}:${part}`;
     if (deliveryOfSend(key) !== null) return { declined: "already_sent" };
@@ -136,25 +178,41 @@ export function beginFirstFollowUpText(
 export function beginFirstText(
   contactId: ContactId,
   greeting: string,
-): { ticket: SendTicket } | { declined: "already_sent" | "missing" | "operator_holds" | "replies_off" | "already_texted" } {
+):
+  | { ticket: SendTicket }
+  | { declined: "already_sent" | "missing" | "operator_holds" | "replies_off" | "already_texted" } {
   return inTransaction(() => {
     db().run("UPDATE contacts SET first_message_due_at = NULL WHERE id = ?", [contactId]);
     if (deliveryOfSend(`first:${contactId}`) !== null) return { declined: "already_sent" };
     const contact = contactRow(contactId);
     if (contact === null) return { declined: "missing" };
     if (contact.held_by_operator === 1) {
-      addEvent(contactId, "first_message_skipped", "Alex took over before the first message went out.");
+      addEvent(
+        contactId,
+        "first_message_skipped",
+        "Alex took over before the first message went out.",
+      );
       return { declined: "operator_holds" };
     }
     if (effectiveReplyMode(contact) === "off") {
-      addEvent(contactId, "first_message_skipped", "Replies were off, so the first message was not sent.");
+      addEvent(
+        contactId,
+        "first_message_skipped",
+        "Replies were off, so the first message was not sent.",
+      );
       return { declined: "replies_off" };
     }
     const existing = db()
-      .query<{ found: number }, [number]>("SELECT 1 AS found FROM messages WHERE contact_id = ? LIMIT 1")
+      .query<{ found: number }, [number]>(
+        "SELECT 1 AS found FROM messages WHERE contact_id = ? LIMIT 1",
+      )
       .get(contactId);
     if (existing !== null) {
-      addEvent(contactId, "first_message_skipped", "The thread already had a text before the first message went out.");
+      addEvent(
+        contactId,
+        "first_message_skipped",
+        "The thread already had a text before the first message went out.",
+      );
       return { declined: "already_texted" };
     }
     const ticket = insertSend(contact, "auto", `first:${contactId}`, greeting, null);
@@ -166,7 +224,11 @@ export function beginFirstText(
   });
 }
 
-export function dueNudges(): { contactId: ContactId; siteLanguage: string; parentName: string | null }[] {
+export function dueNudges(): {
+  contactId: ContactId;
+  siteLanguage: string;
+  parentName: string | null;
+}[] {
   return db()
     .query<{ id: ContactId; site_language: string; fields: string }, [string]>(
       "SELECT id, site_language, fields FROM contacts WHERE nudge_due_at IS NOT NULL AND nudge_due_at <= ? ORDER BY nudge_due_at, id",
@@ -184,7 +246,16 @@ export function beginNudgeText(
   text: string,
 ):
   | { ticket: SendTicket }
-  | { declined: "already_sent" | "missing" | "operator_holds" | "not_auto" | "closed" | "first_not_sent" | "already_replied" } {
+  | {
+      declined:
+        | "already_sent"
+        | "missing"
+        | "operator_holds"
+        | "not_auto"
+        | "closed"
+        | "first_not_sent"
+        | "already_replied";
+    } {
   return inTransaction(() => {
     db().run("UPDATE contacts SET nudge_due_at = NULL WHERE id = ?", [contactId]);
     if (deliveryOfSend(`nudge:${contactId}`) !== null) return { declined: "already_sent" };
@@ -213,11 +284,15 @@ export function recordParentText(contactId: ContactId, row: IncomingRow): void {
     );
     const contact = contactRow(contactId);
     if (inserted.changes === 0 || contact === null) return;
-    db().run("UPDATE contacts SET follow_up_due_at = NULL, follow_up_reason = NULL, nudge_due_at = NULL WHERE id = ?", [
+    db().run(
+      "UPDATE contacts SET follow_up_due_at = NULL, follow_up_reason = NULL, nudge_due_at = NULL WHERE id = ?",
+      [contactId],
+    );
+    if (!aiMayAct(contact)) return;
+    db().run("UPDATE contacts SET turn_due_at = ? WHERE id = ?", [
+      isoAfterSeconds(config().quietSeconds),
       contactId,
     ]);
-    if (!aiMayAct(contact)) return;
-    db().run("UPDATE contacts SET turn_due_at = ? WHERE id = ?", [isoAfterSeconds(config().quietSeconds), contactId]);
   });
 }
 
@@ -228,12 +303,16 @@ export function recordOwnAccountText(contactId: ContactId, row: IncomingRow): vo
       "INSERT INTO messages (contact_id, author, text, at, guid, has_attachments) VALUES (?, 'operator', ?, ?, ?, ?)",
       [contactId, row.text, row.at, row.guid, row.hasAttachments ? 1 : 0],
     );
-    db().run("UPDATE contacts SET follow_up_due_at = NULL, follow_up_reason = NULL, nudge_due_at = NULL WHERE id = ?", [
-      contactId,
-    ]);
+    db().run(
+      "UPDATE contacts SET follow_up_due_at = NULL, follow_up_reason = NULL, nudge_due_at = NULL WHERE id = ?",
+      [contactId],
+    );
     const contact = contactRow(contactId);
     if (contact === null || !aiMayAct(contact)) return;
-    db().run("UPDATE contacts SET held_by_operator = 1, turn_due_at = NULL, turn_tries = 0 WHERE id = ?", [contactId]);
+    db().run(
+      "UPDATE contacts SET held_by_operator = 1, turn_due_at = NULL, turn_tries = 0 WHERE id = ?",
+      [contactId],
+    );
     addEvent(contactId, "taken_over", "Alex texted, so he holds this thread now.");
   });
 }
@@ -271,7 +350,10 @@ export function handBack(contactId: number): Thread | null {
     addEvent(contact.id, "handed_back", "Alex handed this thread back to the AI.");
     const after = contactRow(contactId);
     if (after === null || !aiMayAct(after) || !latestTextIsParents(contact.id)) return;
-    db().run("UPDATE contacts SET turn_due_at = ?, turn_tries = 0 WHERE id = ?", [nowIso(), contactId]);
+    db().run("UPDATE contacts SET turn_due_at = ?, turn_tries = 0 WHERE id = ?", [
+      nowIso(),
+      contactId,
+    ]);
   });
   return getThread(contactId);
 }

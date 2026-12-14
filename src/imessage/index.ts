@@ -17,7 +17,14 @@ import {
 import { code, log } from "../log.ts";
 import { readSetting, writeSetting } from "../store/index.ts";
 import { ImsgChild, type RpcReply } from "./rpc.ts";
-import { DATABASE_UNAVAILABLE, Notification, databaseReady, judgeSend, judgeSendStatus, privacyGate } from "./wire.ts";
+import {
+  DATABASE_UNAVAILABLE,
+  Notification,
+  databaseReady,
+  judgeSend,
+  judgeSendStatus,
+  privacyGate,
+} from "./wire.ts";
 
 export type MessagesReadHealth = "ok" | "needs_full_disk_access" | "down";
 export type MessagesSendHealth = "ok" | "needs_permission" | "failing" | "untested";
@@ -67,7 +74,9 @@ export function messagesHealth(): { read: MessagesReadHealth; send: MessagesSend
 
 export type SendClaim<Declined> = { ticket: SendTicket } | { declined: Declined };
 
-export function send<Declined>(claim: () => SendClaim<Declined>): Promise<SendOutcome | { declined: Declined }> {
+export function send<Declined>(
+  claim: () => SendClaim<Declined>,
+): Promise<SendOutcome | { declined: Declined }> {
   const result = sendLane.then(async () => {
     await waitUntilWatching();
     const claimed = claim();
@@ -142,7 +151,12 @@ async function refresh(): Promise<void> {
 async function subscribe(imsg: ImsgChild, since: number | null): Promise<void> {
   const reply = await imsg.request(
     "watch.subscribe",
-    { debounce_ms: 500, buffer_limit: 1024, attachments: true, ...(since === null ? {} : { since_rowid: since }) },
+    {
+      debounce_ms: 500,
+      buffer_limit: 1024,
+      attachments: true,
+      ...(since === null ? {} : { since_rowid: since }),
+    },
     READ_TIMEOUT_MS,
   );
   if (child !== imsg) return;
@@ -154,7 +168,10 @@ async function subscribe(imsg: ImsgChild, since: number | null): Promise<void> {
     return;
   }
   watching = false;
-  readHealth = reply.kind === "error" && reply.code === DATABASE_UNAVAILABLE ? "needs_full_disk_access" : "down";
+  readHealth =
+    reply.kind === "error" && reply.code === DATABASE_UNAVAILABLE
+      ? "needs_full_disk_access"
+      : "down";
   log("watch_failed", { code: code(reply.kind === "error" ? reply.code : reply.kind) });
 }
 
@@ -236,7 +253,9 @@ async function deliver(ticket: SendTicket): Promise<SendOutcome> {
   if (blue.kind === "settled") return blue.outcome;
   if (blue.kind === "sent" && known === "imessage") return { kind: "sent" };
   if (!running || !watchingMessages() || !mayStillText(ticket)) {
-    return blue.kind === "failed" ? messagesFailed(blue.failure) : { kind: "in_doubt", failure: "not_delivered" };
+    return blue.kind === "failed"
+      ? messagesFailed(blue.failure)
+      : { kind: "in_doubt", failure: "not_delivered" };
   }
   return outcomeOfGreen(await attempt(ticket, "sms"));
 }
@@ -279,15 +298,22 @@ async function attempt(ticket: SendTicket, route: Route): Promise<Attempt> {
   return result;
 }
 
-async function askMessages(ticket: SendTicket, route: Route, ifNeverAnswers: SendOutcome): Promise<Attempt> {
+async function askMessages(
+  ticket: SendTicket,
+  route: Route,
+  ifNeverAnswers: SendOutcome,
+): Promise<Attempt> {
   const waitsForDelivery = route === "imessage";
-  const giveUpAt = now().getTime() + (waitsForDelivery ? DELIVERED_WITHIN_MS : MESSAGES_DECIDES_WITHIN_MS);
+  const giveUpAt =
+    now().getTime() + (waitsForDelivery ? DELIVERED_WITHIN_MS : MESSAGES_DECIDES_WITHIN_MS);
   let wentOut = false;
   while (running) {
     const guid = guidOfAttempt(ticket, route);
     const imsg = child;
     if (guid !== null && imsg !== null) {
-      const says = judgeSendStatus(await imsg.request("message.send_status", { guid }, READ_TIMEOUT_MS));
+      const says = judgeSendStatus(
+        await imsg.request("message.send_status", { guid }, READ_TIMEOUT_MS),
+      );
       if (says.kind === "delivered") {
         recordHeard(ticket, route, "delivered");
         return { kind: "delivered" };

@@ -30,7 +30,12 @@ type NewRow = {
   created_at: string;
 };
 
-export type FakeRow = NewRow & { id: number; chat_id: number; chat_identifier: string; chat_guid: string };
+export type FakeRow = NewRow & {
+  id: number;
+  chat_id: number;
+  chat_identifier: string;
+  chat_guid: string;
+};
 
 export type MessagesState = "pending" | "sent" | "delivered" | "failed";
 
@@ -118,7 +123,9 @@ export class FakeMessages {
     const before = this.read();
     if (service === "SMS") return "sent";
     if (!before.noIMessage.includes(to)) return "delivered";
-    const earlierBlue = before.rows.some((r) => r.is_from_me && r.participants[0] === to && r.service === "iMessage");
+    const earlierBlue = before.rows.some(
+      (r) => r.is_from_me && r.participants[0] === to && r.service === "iMessage",
+    );
     return earlierBlue ? "failed" : "sent";
   }
 
@@ -189,7 +196,15 @@ export class FakeMessages {
       else if ("state" in line) states.set(line.guid, line.state);
       else databaseReady = line.database === "ready";
     });
-    return { rows, plans: plans.filter((p) => !used.has(p.line)), releases, ownNumbers, noIMessage, states, databaseReady };
+    return {
+      rows,
+      plans: plans.filter((p) => !used.has(p.line)),
+      releases,
+      ownNumbers,
+      noIMessage,
+      states,
+      databaseReady,
+    };
   }
 
   decide(guid: string, state: MessagesState): void {
@@ -197,9 +212,25 @@ export class FakeMessages {
   }
 
   #addThisAccountRow(to: string, text: string, service: Service = "iMessage"): string {
-    const guid = this.#addRow({ service, participants: [to], is_group: false, sender: THIS_ACCOUNT, is_from_me: true, text, attachments: [] });
+    const guid = this.#addRow({
+      service,
+      participants: [to],
+      is_group: false,
+      sender: THIS_ACCOUNT,
+      is_from_me: true,
+      text,
+      attachments: [],
+    });
     if (this.read().ownNumbers.includes(to)) {
-      this.#addRow({ service, participants: [to], is_group: false, sender: to, is_from_me: false, text, attachments: [] });
+      this.#addRow({
+        service,
+        participants: [to],
+        is_group: false,
+        sender: to,
+        is_from_me: false,
+        text,
+        attachments: [],
+      });
     }
     return guid;
   }
@@ -231,13 +262,15 @@ function serveRpc(db: FakeMessages): void {
   let nextSubscription = 1;
   let sendLane: Promise<unknown> = Promise.resolve();
 
-  const write = (message: object) => process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
+  const write = (message: object) =>
+    process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
 
   const unavailable = () =>
     new RpcError(-32002, "Database unavailable", {
       retryable: true,
       path: db.file,
-      detail: "The configured Messages database could not be opened read-only. Verify the path and grant Full Disk Access to the supervising process, then retry.",
+      detail:
+        "The configured Messages database could not be opened read-only. Verify the path and grant Full Disk Access to the supervising process, then retry.",
     });
 
   const status = () => {
@@ -247,7 +280,11 @@ function serveRpc(db: FakeMessages): void {
       protocol_version: 1,
       database: ready
         ? { ready: true, path: db.file, features: {} }
-        : { ready: false, path: db.file, error: "The configured Messages database could not be opened read-only." },
+        : {
+            ready: false,
+            path: db.file,
+            error: "The configured Messages database could not be opened read-only.",
+          },
       contacts: { available: false },
       bridge: { ready: false },
     };
@@ -289,7 +326,15 @@ function serveRpc(db: FakeMessages): void {
     const checked_at = new Date().toISOString();
     const snapshot = db.read();
     const row = snapshot.rows.find((r) => r.is_from_me && r.guid === params.guid);
-    if (row === undefined) return { ok: true, guid: params.guid, send_state: "pending", service: null, status_fields: null, checked_at };
+    if (row === undefined)
+      return {
+        ok: true,
+        guid: params.guid,
+        send_state: "pending",
+        service: null,
+        status_fields: null,
+        checked_at,
+      };
     const state = snapshot.states.get(row.guid) ?? "sent";
     return {
       ok: true,
@@ -298,7 +343,8 @@ function serveRpc(db: FakeMessages): void {
       service: row.service,
       checked_at,
       status_fields: {
-        error: state !== "failed" ? 0 : row.service === "SMS" ? SMS_NOT_DELIVERED : NO_IMESSAGE_HERE,
+        error:
+          state !== "failed" ? 0 : row.service === "SMS" ? SMS_NOT_DELIVERED : NO_IMESSAGE_HERE,
         is_sent: state === "sent" || state === "delivered",
         is_delivered: state === "delivered",
         is_finished: state !== "pending",
@@ -323,9 +369,15 @@ function serveRpc(db: FakeMessages): void {
 
   const send = async (params: Record<string, unknown>) => {
     const { to, text } = params;
-    if (typeof to !== "string" || typeof text !== "string") throw new RpcError(-32602, "Invalid params", "send needs to and text");
+    if (typeof to !== "string" || typeof text !== "string")
+      throw new RpcError(-32602, "Invalid params", "send needs to and text");
     const service = SERVICE_OF_ROUTE[String(params.service)];
-    if (service === undefined) throw new RpcError(-32602, "Invalid params", "this stand-in takes only service imessage or sms");
+    if (service === undefined)
+      throw new RpcError(
+        -32602,
+        "Invalid params",
+        "this stand-in takes only service imessage or sms",
+      );
     const snapshot = db.read();
     const plan = snapshot.plans[0];
     if (plan !== undefined) db.markUsed(plan.line);
@@ -385,7 +437,11 @@ function serveRpc(db: FakeMessages): void {
     switch (method) {
       case "initialize":
         if (params.protocol_version !== undefined && params.protocol_version !== 1) {
-          throw new RpcError(-32602, "Invalid params", `unsupported protocol_version ${params.protocol_version}; supported version is 1`);
+          throw new RpcError(
+            -32602,
+            "Invalid params",
+            `unsupported protocol_version ${params.protocol_version}; supported version is 1`,
+          );
         }
         return status();
       case "status":
@@ -441,7 +497,8 @@ function serveRpc(db: FakeMessages): void {
 if (import.meta.main) {
   const file = process.env.FAKE_IMSG_DB;
   const [command, phone, text] = process.argv.slice(2);
-  const usage = "usage: FAKE_IMSG_DB=<file> fake-imsg.ts rpc | parent <phone> <text> | operator <phone> <text>\n";
+  const usage =
+    "usage: FAKE_IMSG_DB=<file> fake-imsg.ts rpc | parent <phone> <text> | operator <phone> <text>\n";
   if (!file) {
     process.stderr.write(usage);
     process.exit(2);

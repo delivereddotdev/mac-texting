@@ -33,7 +33,8 @@ export async function readOpenSlots(month?: string | null): Promise<OpenSlotsRes
     return { ok: false, error: "unavailable" };
   }
 
-  const command = targetMonth === null ? ["HGETALL", SLOTS_HASH] : ["HGET", SLOTS_HASH, targetMonth];
+  const command =
+    targetMonth === null ? ["HGETALL", SLOTS_HASH] : ["HGET", SLOTS_HASH, targetMonth];
   try {
     const response = await fetch(settings.url, {
       method: "POST",
@@ -48,13 +49,23 @@ export async function readOpenSlots(month?: string | null): Promise<OpenSlotsRes
     if (!response.ok) return { ok: false, error: "unavailable" };
 
     const body = (await response.json()) as { result?: unknown; error?: unknown };
-    if (body === null || typeof body !== "object" || Array.isArray(body) || body.error !== undefined) {
+    if (
+      body === null ||
+      typeof body !== "object" ||
+      Array.isArray(body) ||
+      body.error !== undefined
+    ) {
       return { ok: false, error: "unavailable" };
     }
 
     if (targetMonth !== null) {
       if (body.result === null || body.result === undefined) {
-        return { ok: true, capacityPerMonth: CAPACITY_PER_MONTH, month: targetMonth, slotsLeft: null };
+        return {
+          ok: true,
+          capacityPerMonth: CAPACITY_PER_MONTH,
+          month: targetMonth,
+          slotsLeft: null,
+        };
       }
       const slotsLeft = parseSlotCount(body.result);
       if (slotsLeft === null) return { ok: false, error: "unavailable" };

@@ -21,7 +21,12 @@ export type EventKind =
   | "meta_event_sent"
   | "meta_event_failed";
 
-export function addEvent(contactId: ContactId, kind: EventKind, text: string, data?: Record<string, unknown>): void {
+export function addEvent(
+  contactId: ContactId,
+  kind: EventKind,
+  text: string,
+  data?: Record<string, unknown>,
+): void {
   db().run("INSERT INTO events (contact_id, at, kind, text, data) VALUES (?, ?, ?, ?, ?)", [
     contactId,
     nowIso(),

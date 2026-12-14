@@ -95,10 +95,7 @@ export class LeadQueue extends Context.Service<
       const settings = yield* UpstashConfig;
       const client = (yield* HttpClient.HttpClient).pipe(
         HttpClient.mapRequest(
-          flow(
-            HttpClientRequest.bearerToken(settings.token),
-            HttpClientRequest.acceptJson,
-          ),
+          flow(HttpClientRequest.bearerToken(settings.token), HttpClientRequest.acceptJson),
         ),
         HttpClient.filterStatusOk,
       );
@@ -114,10 +111,14 @@ export class LeadQueue extends Context.Service<
           Effect.mapError((cause) => new QueueError({ message: "Redis request failed", cause })),
         );
         const body = yield* response.json.pipe(
-          Effect.mapError((cause) => new QueueError({ message: "Redis response was not JSON", cause })),
+          Effect.mapError(
+            (cause) => new QueueError({ message: "Redis response was not JSON", cause }),
+          ),
         );
         const reply = yield* decodeUpstashReply(body).pipe(
-          Effect.mapError((cause) => new QueueError({ message: "Unexpected Redis response shape", cause })),
+          Effect.mapError(
+            (cause) => new QueueError({ message: "Unexpected Redis response shape", cause }),
+          ),
         );
         if (reply.error !== undefined) {
           return yield* new QueueError({ message: reply.error });
@@ -130,7 +131,9 @@ export class LeadQueue extends Context.Service<
       ): Effect.fn.Return<string | null, QueueError> {
         const raw = yield* command(args);
         return yield* decodeOptionalString(raw).pipe(
-          Effect.mapError((cause) => new QueueError({ message: "Redis reply was not a string", cause })),
+          Effect.mapError(
+            (cause) => new QueueError({ message: "Redis reply was not a string", cause }),
+          ),
         );
       });
 
@@ -139,7 +142,9 @@ export class LeadQueue extends Context.Service<
       ): Effect.fn.Return<number, QueueError> {
         const raw = yield* command(args);
         return yield* decodeNumber(raw).pipe(
-          Effect.mapError((cause) => new QueueError({ message: "Redis reply was not a number", cause })),
+          Effect.mapError(
+            (cause) => new QueueError({ message: "Redis reply was not a number", cause }),
+          ),
         );
       });
 
@@ -148,13 +153,21 @@ export class LeadQueue extends Context.Service<
         return count > 0;
       });
 
-      const removeFromProcessing = Effect.fn("LeadQueue.removeFromProcessing")(function* (phone: string) {
+      const removeFromProcessing = Effect.fn("LeadQueue.removeFromProcessing")(function* (
+        phone: string,
+      ) {
         yield* command(["LREM", PROCESSING_LIST, "0", phone]);
       });
 
       const claimNext: Effect.Effect<Option.Option<Lead>, QueueError> = Effect.gen(function* () {
         while (true) {
-          const phone = yield* stringCommand(["LMOVE", PENDING_LIST, PROCESSING_LIST, "LEFT", "RIGHT"]);
+          const phone = yield* stringCommand([
+            "LMOVE",
+            PENDING_LIST,
+            PROCESSING_LIST,
+            "LEFT",
+            "RIGHT",
+          ]);
           if (phone === null) return Option.none();
           const rawRecord = yield* stringCommand(["HGET", LEADS_HASH, phone]);
           if (rawRecord === null) {
@@ -218,16 +231,30 @@ export class LeadQueue extends Context.Service<
       const recoverStale = Effect.gen(function* () {
         let moved = 0;
         while (true) {
-          const phone = yield* stringCommand(["LMOVE", PROCESSING_LIST, PENDING_LIST, "RIGHT", "LEFT"]);
+          const phone = yield* stringCommand([
+            "LMOVE",
+            PROCESSING_LIST,
+            PENDING_LIST,
+            "RIGHT",
+            "LEFT",
+          ]);
           if (phone === null) return moved;
           moved += 1;
         }
       });
 
-      const claimNextCommand: Effect.Effect<Option.Option<string>, QueueError> = Effect.gen(function* () {
-        const raw = yield* stringCommand(["LMOVE", COMMANDS_LIST, COMMANDS_PROCESSING_LIST, "LEFT", "RIGHT"]);
-        return raw === null ? Option.none() : Option.some(raw);
-      });
+      const claimNextCommand: Effect.Effect<Option.Option<string>, QueueError> = Effect.gen(
+        function* () {
+          const raw = yield* stringCommand([
+            "LMOVE",
+            COMMANDS_LIST,
+            COMMANDS_PROCESSING_LIST,
+            "LEFT",
+            "RIGHT",
+          ]);
+          return raw === null ? Option.none() : Option.some(raw);
+        },
+      );
 
       const ackCommand = Effect.fn("LeadQueue.ackCommand")(function* (raw: string) {
         yield* command(["LREM", COMMANDS_PROCESSING_LIST, "1", raw]);

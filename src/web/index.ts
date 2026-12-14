@@ -19,13 +19,25 @@ import {
   type ReplyMode,
   type Thread,
 } from "../conversations/index.ts";
-import { messagesHealth, type MessagesReadHealth, type MessagesSendHealth } from "../imessage/index.ts";
+import {
+  messagesHealth,
+  type MessagesReadHealth,
+  type MessagesSendHealth,
+} from "../imessage/index.ts";
 import { takeLead, websiteHandoff, type WebsiteHandoffHealth } from "../leads/index.ts";
 import { code, log } from "../log.ts";
 import { sendPurchaseEvent } from "../meta/index.ts";
 import app from "./app/index.html";
 
-export type { Author, ContactSummary, Delivery, ReplyMode, Route, Thread, TimelineItem } from "../conversations/index.ts";
+export type {
+  Author,
+  ContactSummary,
+  Delivery,
+  ReplyMode,
+  Route,
+  Thread,
+  TimelineItem,
+} from "../conversations/index.ts";
 
 export type State = {
   replyMode: ReplyMode;
@@ -92,11 +104,17 @@ export function startWeb(): { url: URL; stop(): Promise<void> } {
           return Response.json(state());
         }),
       },
-      "/api/conversations": { GET: () => Response.json({ conversations: listActiveConversations() }) },
+      "/api/conversations": {
+        GET: () => Response.json({ conversations: listActiveConversations() }),
+      },
       "/api/contacts": { GET: () => Response.json({ contacts: listContacts() }) },
       "/api/contacts/:id": { GET: (request) => threadResponse(withId(request, getThread)) },
-      "/api/contacts/:id/take-over": { POST: fromTheApp((request) => threadResponse(withId(request, takeOver))) },
-      "/api/contacts/:id/hand-back": { POST: fromTheApp((request) => threadResponse(withId(request, handBack))) },
+      "/api/contacts/:id/take-over": {
+        POST: fromTheApp((request) => threadResponse(withId(request, takeOver))),
+      },
+      "/api/contacts/:id/hand-back": {
+        POST: fromTheApp((request) => threadResponse(withId(request, handBack))),
+      },
       "/api/contacts/:id/reply-mode": {
         PUT: fromTheApp(async (request) => {
           const body = await parseBody(request, ContactReplyModeBody);
@@ -170,7 +188,10 @@ function contentIsPlaceholder(): boolean {
   }
 }
 
-function withId(request: { params: { id: string } }, act: (id: number) => Thread | null): Thread | null {
+function withId(
+  request: { params: { id: string } },
+  act: (id: number) => Thread | null,
+): Thread | null {
   const id = Number(request.params.id);
   return Number.isSafeInteger(id) && id > 0 ? act(id) : null;
 }
@@ -182,7 +203,9 @@ function threadResponse(thread: Thread | null): Response {
 function fromTheApp<R extends Request>(handle: (request: R) => Response | Promise<Response>) {
   return (request: R): Response | Promise<Response> => {
     const site = request.headers.get("sec-fetch-site");
-    const json = request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() === "application/json";
+    const json =
+      request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() ===
+      "application/json";
     return json && (site === null || site === "same-origin") ? handle(request) : forbidden();
   };
 }

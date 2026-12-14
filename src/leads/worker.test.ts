@@ -124,7 +124,8 @@ function startFakeUpstash(seed: {
             if (key === "pending" && pending.length > 0) count += 1;
             else if (key === "processing" && processing.length > 0) count += 1;
             else if (key === "texting:commands" && commands.length > 0) count += 1;
-            else if (key === "texting:commands:processing" && commandsProcessing.length > 0) count += 1;
+            else if (key === "texting:commands:processing" && commandsProcessing.length > 0)
+              count += 1;
             else if (key === "leads" && leads.size > 0) count += 1;
           }
           return Response.json({ result: count });
@@ -183,8 +184,16 @@ function startFakeUpstash(seed: {
 
 describe("website lead handoff", () => {
   test("drainQueue hands off and acks every queued lead until empty", async () => {
-    const first = new Lead({ phone: "+14695550101", language: "en", requestedAt: "2026-11-21T10:00:00.000Z" });
-    const second = new Lead({ phone: "+14695550102", language: "ko", requestedAt: "2026-11-21T10:01:00.000Z" });
+    const first = new Lead({
+      phone: "+14695550101",
+      language: "en",
+      requestedAt: "2026-11-21T10:00:00.000Z",
+    });
+    const second = new Lead({
+      phone: "+14695550102",
+      language: "ko",
+      requestedAt: "2026-11-21T10:01:00.000Z",
+    });
     const queue = makeMemoryQueue([first, second]);
     const handedOff: Lead[] = [];
     const botLayer = Layer.succeed(TextingBot)(
@@ -208,8 +217,16 @@ describe("website lead handoff", () => {
   });
 
   test("retries retryable failures up to 5 attempts before requeuing, and acks permanent failures immediately", async () => {
-    const permanent = new Lead({ phone: "+14695550103", language: "zh", requestedAt: "2026-11-21T10:02:00.000Z" });
-    const transient = new Lead({ phone: "+14695550104", language: "en", requestedAt: "2026-11-21T10:03:00.000Z" });
+    const permanent = new Lead({
+      phone: "+14695550103",
+      language: "zh",
+      requestedAt: "2026-11-21T10:02:00.000Z",
+    });
+    const transient = new Lead({
+      phone: "+14695550104",
+      language: "en",
+      requestedAt: "2026-11-21T10:03:00.000Z",
+    });
     const queue = makeMemoryQueue([permanent, transient]);
     const attempts = new Map<string, number>();
 

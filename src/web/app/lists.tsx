@@ -13,7 +13,11 @@ export function Avatar({ name, size }: { name: string; size: number }) {
     .map((word) => word[0]!.toUpperCase())
     .join("");
   return (
-    <span className="avatar" style={{ width: size, height: size, fontSize: size * 0.4 }} aria-hidden="true">
+    <span
+      className="avatar"
+      style={{ width: size, height: size, fontSize: size * 0.4 }}
+      aria-hidden="true"
+    >
       {letters || (
         <svg viewBox="0 0 24 24">
           <circle cx="12" cy="9" r="4" />
@@ -27,7 +31,8 @@ export function Avatar({ name, size }: { name: string; size: number }) {
 function Tags({ contact, showClosed }: { contact: ContactSummary; showClosed: boolean }) {
   const tags: { text: string; tone: string }[] = [];
   if (contact.heldByOperator) tags.push({ text: "You're holding", tone: "operator" });
-  if (contact.replyModeOverride) tags.push({ text: `Replies: ${modeName(contact.replyModeOverride)}`, tone: "plain" });
+  if (contact.replyModeOverride)
+    tags.push({ text: `Replies: ${modeName(contact.replyModeOverride)}`, tone: "plain" });
   if (showClosed && contact.closed) tags.push({ text: "Closed", tone: "plain" });
   if (tags.length === 0) return null;
   return (
@@ -47,7 +52,10 @@ function ContactRow({ contact, from }: { contact: ContactSummary; from: Tab }) {
   return (
     <li>
       <Link to={`/contacts/${contact.id}`} from={from} className="row">
-        <span className={moved ? "dot" : "dot off"} aria-label={moved ? "New activity" : undefined} />
+        <span
+          className={moved ? "dot" : "dot off"}
+          aria-label={moved ? "New activity" : undefined}
+        />
         <Avatar name={contact.displayName} size={44} />
         <span className="row-body">
           <span className="row-top">
@@ -154,7 +162,11 @@ function AppReplyMode({ state }: { state: Resource<State> }) {
   return (
     <section className="replies">
       <h2 className="caption">Replies for everyone</h2>
-      <div className={saving ? "segmented busy" : "segmented"} role="radiogroup" aria-label="Replies for everyone">
+      <div
+        className={saving ? "segmented busy" : "segmented"}
+        role="radiogroup"
+        aria-label="Replies for everyone"
+      >
         {REPLY_MODES.map((entry) => (
           <button
             key={entry.mode}

@@ -34,14 +34,21 @@ export async function runCheck(): Promise<boolean> {
     storeOpen = true;
     lines.push({ name: "database", ready: true, state: `ok, ${storePath()}` });
   } catch (error) {
-    lines.push({ name: "database", ready: false, state: `cannot open: ${error instanceof Error ? error.message : "unknown"}` });
+    lines.push({
+      name: "database",
+      ready: false,
+      state: `cannot open: ${error instanceof Error ? error.message : "unknown"}`,
+    });
   }
 
   const read = await probeMessagesRead();
   lines.push({
     name: "reading Messages",
     ready: read === "ok",
-    state: read === "needs_full_disk_access" ? "needs_full_disk_access for the program that runs this" : read,
+    state:
+      read === "needs_full_disk_access"
+        ? "needs_full_disk_access for the program that runs this"
+        : read,
   });
 
   const send = storeOpen ? messagesHealth().send : "untested";
@@ -52,7 +59,11 @@ export async function runCheck(): Promise<boolean> {
   });
 
   const calendar = await probeCalendar();
-  lines.push({ name: "calendar", ready: calendar === "ok", state: CALENDAR_MEANING[calendar] ?? calendar });
+  lines.push({
+    name: "calendar",
+    ready: calendar === "ok",
+    state: CALENDAR_MEANING[calendar] ?? calendar,
+  });
 
   try {
     const ai = await checkOpenRouter();
@@ -62,7 +73,11 @@ export async function runCheck(): Promise<boolean> {
       state: `${ai.health}${ai.detail === null ? "" : ` (${ai.detail})`}, model ${ai.model}`,
     });
   } catch (error) {
-    lines.push({ name: "OpenRouter", ready: false, state: `cannot check: ${error instanceof Error ? error.message : "unknown"}` });
+    lines.push({
+      name: "OpenRouter",
+      ready: false,
+      state: `cannot check: ${error instanceof Error ? error.message : "unknown"}`,
+    });
   }
 
   try {
@@ -73,24 +88,35 @@ export async function runCheck(): Promise<boolean> {
       state: placeholders.length === 0 ? "ok" : `placeholders: ${placeholders.join(", ")}`,
     });
   } catch (error) {
-    lines.push({ name: "script and facts", ready: false, state: error instanceof Error ? error.message : "unreadable" });
+    lines.push({
+      name: "script and facts",
+      ready: false,
+      state: error instanceof Error ? error.message : "unreadable",
+    });
   }
 
   const handoff = await probeWebsiteHandoff();
   lines.push({
     name: "website handoff",
     ready: handoff.health === "ok",
-    state: handoff.health === "ok" ? "ok" : `${handoff.health}${handoff.detail === null ? "" : ` (${handoff.detail})`}`,
+    state:
+      handoff.health === "ok"
+        ? "ok"
+        : `${handoff.health}${handoff.detail === null ? "" : ` (${handoff.detail})`}`,
   });
   const meta = await probeMetaCapi();
   lines.push({
     name: "Meta CAPI",
     ready: meta.health === "ok",
-    state: meta.health === "ok" ? "ok" : `${meta.health}${meta.detail === null ? "" : ` (${meta.detail})`}`,
+    state:
+      meta.health === "ok"
+        ? "ok"
+        : `${meta.health}${meta.detail === null ? "" : ` (${meta.detail})`}`,
   });
   lines.push({ name: "alert delivery", ready: false, state: alertDelivery().replace("_", " ") });
 
   if (storeOpen) closeStore();
-  for (const line of lines) console.log(`${line.ready ? "ok       " : "NOT READY"}  ${line.name}: ${line.state}`);
+  for (const line of lines)
+    console.log(`${line.ready ? "ok       " : "NOT READY"}  ${line.name}: ${line.state}`);
   return lines.every((line) => line.ready);
 }

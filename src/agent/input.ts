@@ -18,7 +18,7 @@ You act only through tools. Text you write outside a tool is never sent to anyon
 - update_contact saves what you learn about the family. Pass null for anything you did not learn.
 - schedule_follow_up schedules a one-time 2.5-minute follow-up if the parent stays quiet after you answer an info question (only when your reply did not already ask a question). Never call it during a follow-up turn, after cancellations, after pauses to think or check with a spouse, after fit warnings, after price pushback, or once a consult or lesson is booked.
 - alert_operator records a note for Alex in this thread when attention is needed.
-- hand_off_to_operator silently pauses automated replies and hands this thread to Alex in manual mode. Use it when asked if you are automated or an AI, or whenever Alex must take over directly without an automated reply.
+- hand_off_to_operator silently pauses automated replies and hands this thread to Alex in manual mode. Use it when a parent asks for a person. If asked whether you are automated, answer honestly.
 
 Times you pass to calendar tools are ISO 8601 with the offset, as in the current time in the server note.
 
@@ -32,9 +32,18 @@ A tool result that starts with "Not sent" means the parent did not get that text
 
 When you have done everything this turn needs, end the turn by answering with the single word DONE.`;
 
-export function turnInstructions(): { instructions: string; settings: ModelSettings; contentHash: string } {
+export function turnInstructions(): {
+  instructions: string;
+  settings: ModelSettings;
+  contentHash: string;
+} {
   const settings = modelSettings();
-  const instructions = [script().text, MECHANICS, "# Facts", ...facts().map((file) => file.text)].join("\n\n");
+  const instructions = [
+    script().text,
+    MECHANICS,
+    "# Facts",
+    ...facts().map((file) => file.text),
+  ].join("\n\n");
   const contentHash = createHash("sha256")
     .update(instructions)
     .update(JSON.stringify(settings))
@@ -63,7 +72,9 @@ export function turnInput(turn: {
       ? null
       : `The message before the new ones was ${howLongAgo(turn.previousMessageAt, at)} ago.`,
     turn.handedBack ? "Alex handed this thread back to you." : null,
-    turn.interrupted ? "Your previous turn was cut off before it finished. The tool results above show what happened." : null,
+    turn.interrupted
+      ? "Your previous turn was cut off before it finished. The tool results above show what happened."
+      : null,
     turn.followUpReason === null
       ? null
       : `2.5 minutes passed with no new reply (follow-up note: ${turn.followUpReason}). Follow up once briefly now, and do not schedule another follow-up.`,
@@ -87,7 +98,9 @@ function asItem(message: MessageForAi): AgentInputItem {
     case "operator":
       return { role: "system", content: `OPERATOR TEXTED (${when}): ${message.text}` };
     case "auto": {
-      const label = message.sendKey?.startsWith("nudge:") ? "next-day follow-up" : "fixed first message";
+      const label = message.sendKey?.startsWith("nudge:")
+        ? "next-day follow-up"
+        : "fixed first message";
       return {
         role: "system",
         content:

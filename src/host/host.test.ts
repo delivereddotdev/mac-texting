@@ -23,10 +23,16 @@ type ServiceLine = { pid: number; ppid: number; args: string[] };
 
 function start(args: string[], disclaim: boolean) {
   const env = { ...process.env, TEXTING_DISCLAIM: disclaim ? "1" : "", TEXTING_DISCLAIMED: "" };
-  return Bun.spawn([process.execPath, service, ...args], { env, stdout: "pipe", stderr: "inherit" });
+  return Bun.spawn([process.execPath, service, ...args], {
+    env,
+    stdout: "pipe",
+    stderr: "inherit",
+  });
 }
 
-async function firstLine(stream: ReadableStream<Uint8Array>): Promise<{ line: ServiceLine; rest: Promise<string> }> {
+async function firstLine(
+  stream: ReadableStream<Uint8Array>,
+): Promise<{ line: ServiceLine; rest: Promise<string> }> {
   const reader = stream.getReader();
   let text = "";
   while (!text.includes("\n")) {
@@ -99,11 +105,14 @@ describe("becomeResponsibleProcess", () => {
 describe("exitWhenOrphaned", () => {
   for (const disclaim of [false, true]) {
     test(`the service exits when its supervisor dies${disclaim ? ", through the wrapper" : ""}`, async () => {
-      const supervisor = Bun.spawn(["/bin/sh", "-c", `"$0" "$1" serve & wait`, process.execPath, service], {
-        env: { ...process.env, TEXTING_DISCLAIM: disclaim ? "1" : "", TEXTING_DISCLAIMED: "" },
-        stdout: "pipe",
-        stderr: "inherit",
-      });
+      const supervisor = Bun.spawn(
+        ["/bin/sh", "-c", `"$0" "$1" serve & wait`, process.execPath, service],
+        {
+          env: { ...process.env, TEXTING_DISCLAIM: disclaim ? "1" : "", TEXTING_DISCLAIMED: "" },
+          stdout: "pipe",
+          stderr: "inherit",
+        },
+      );
       const { line } = await firstLine(supervisor.stdout);
       supervisor.kill("SIGKILL");
       await until(() => !alive(line.pid) && !alive(line.ppid));

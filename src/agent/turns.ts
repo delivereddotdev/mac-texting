@@ -20,10 +20,19 @@ export function noteTurnContent(turnId: number, contentHash: string): void {
 }
 
 export function noteTurnInput(turnId: number, after: number, through: number): void {
-  db().run("UPDATE turns SET input_after = ?, input_through = ? WHERE id = ?", [after, through, turnId]);
+  db().run("UPDATE turns SET input_after = ?, input_through = ? WHERE id = ?", [
+    after,
+    through,
+    turnId,
+  ]);
 }
 
-export function endTurn(turnId: number, outcome: Exclude<TurnOutcome, "running">, error: string | null, trace: unknown): void {
+export function endTurn(
+  turnId: number,
+  outcome: Exclude<TurnOutcome, "running">,
+  error: string | null,
+  trace: unknown,
+): void {
   db().run("UPDATE turns SET outcome = ?, ended_at = ?, error = ?, trace = ? WHERE id = ?", [
     outcome,
     nowIso(),
@@ -42,7 +51,8 @@ export function unsettledTurns(contactId: ContactId, currentTurnId: number): Tur
 }
 
 export function markRepaired(turns: TurnRow[]): void {
-  for (const turn of turns) db().run("UPDATE turns SET outcome = 'repaired' WHERE id = ?", [turn.id]);
+  for (const turn of turns)
+    db().run("UPDATE turns SET outcome = 'repaired' WHERE id = ?", [turn.id]);
 }
 
 export function previousTurnStartedAt(contactId: ContactId, currentTurnId: number): string | null {
@@ -64,17 +74,18 @@ export function latestTurnVerdict(): "done" | "failed" | null {
 }
 
 export function toolCallStarted(turnId: number, callId: string, name: string, args: unknown): void {
-  db().run("INSERT OR IGNORE INTO tool_calls (call_id, turn_id, name, arguments, started_at) VALUES (?, ?, ?, ?, ?)", [
-    callId,
-    turnId,
-    name,
-    JSON.stringify(args),
-    nowIso(),
-  ]);
+  db().run(
+    "INSERT OR IGNORE INTO tool_calls (call_id, turn_id, name, arguments, started_at) VALUES (?, ?, ?, ?, ?)",
+    [callId, turnId, name, JSON.stringify(args), nowIso()],
+  );
 }
 
 export function toolCallFinished(callId: string, output: string): void {
-  db().run("UPDATE tool_calls SET output = ?, finished_at = ? WHERE call_id = ?", [output, nowIso(), callId]);
+  db().run("UPDATE tool_calls SET output = ?, finished_at = ? WHERE call_id = ?", [
+    output,
+    nowIso(),
+    callId,
+  ]);
 }
 
 export function recordedToolOutput(callId: string): string | null {
@@ -95,7 +106,10 @@ export function appendConversationItems(contactId: ContactId, items: AgentInputI
   if (items.length === 0) return;
   inTransaction(() => {
     for (const item of items) {
-      db().run("INSERT INTO ai_items (contact_id, item) VALUES (?, ?)", [contactId, JSON.stringify(item)]);
+      db().run("INSERT INTO ai_items (contact_id, item) VALUES (?, ?)", [
+        contactId,
+        JSON.stringify(item),
+      ]);
     }
   });
 }

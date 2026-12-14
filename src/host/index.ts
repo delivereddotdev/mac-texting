@@ -22,7 +22,10 @@ export function exitWhenOrphaned(): void {
 function libSystem() {
   return dlopen("/usr/lib/libSystem.B.dylib", {
     posix_spawnattr_init: { args: [FFIType.ptr], returns: FFIType.i32 },
-    responsibility_spawnattrs_setdisclaim: { args: [FFIType.ptr, FFIType.i32], returns: FFIType.i32 },
+    responsibility_spawnattrs_setdisclaim: {
+      args: [FFIType.ptr, FFIType.i32],
+      returns: FFIType.i32,
+    },
     posix_spawn: {
       args: [FFIType.ptr, FFIType.ptr, FFIType.ptr, FFIType.ptr, FFIType.ptr, FFIType.ptr],
       returns: FFIType.i32,
@@ -34,20 +37,28 @@ function libSystem() {
 function spawnSelfDisclaimed(): number {
   const lib = libSystem();
   const attributes = new BigUint64Array(1);
-  if (lib.posix_spawnattr_init(ptr(attributes)) !== 0) throw new Error("posix_spawnattr_init failed");
+  if (lib.posix_spawnattr_init(ptr(attributes)) !== 0)
+    throw new Error("posix_spawnattr_init failed");
   if (lib.responsibility_spawnattrs_setdisclaim(ptr(attributes), 1) !== 0) {
     throw new Error("responsibility_spawnattrs_setdisclaim failed");
   }
   const runningCompiled = Bun.main.startsWith("/$bunfs/");
   const path = cString(process.execPath);
   const argv = [path, ...process.argv.slice(runningCompiled ? 2 : 1).map(cString)];
-  const environment = Object.entries({ ...process.env, [DISCLAIMED_MARKER]: "1" }).map(([key, value]) =>
-    cString(`${key}=${value}`),
+  const environment = Object.entries({ ...process.env, [DISCLAIMED_MARKER]: "1" }).map(
+    ([key, value]) => cString(`${key}=${value}`),
   );
   const argvPointers = nullTerminatedPointers(argv);
   const environmentPointers = nullTerminatedPointers(environment);
   const pid = new Int32Array(1);
-  const result = lib.posix_spawn(ptr(pid), ptr(path), null, ptr(attributes), ptr(argvPointers), ptr(environmentPointers));
+  const result = lib.posix_spawn(
+    ptr(pid),
+    ptr(path),
+    null,
+    ptr(attributes),
+    ptr(argvPointers),
+    ptr(environmentPointers),
+  );
   if (result !== 0) throw new Error(`posix_spawn failed with ${result}`);
   return pid[0]!;
 }

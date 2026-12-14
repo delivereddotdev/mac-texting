@@ -103,7 +103,9 @@ export function evaluateChecks(ctx: CheckContext): AutoCheckResult[] {
       results.push({
         name: "language_zh",
         passed: allZh,
-        detail: allZh ? "All AI replies use Chinese" : "At least one AI reply lacks Chinese characters",
+        detail: allZh
+          ? "All AI replies use Chinese"
+          : "At least one AI reply lacks Chinese characters",
       });
     } else {
       const allEn = aiMessages.every((m) => !HANGUL_RE.test(m.text) && !CJK_RE.test(m.text));
@@ -115,7 +117,9 @@ export function evaluateChecks(ctx: CheckContext): AutoCheckResult[] {
     }
   }
 
-  const createdBookings = ctx.calendarEvents.filter((e) => !e.seeded && e.ours && e.calendar === "Lessons");
+  const createdBookings = ctx.calendarEvents.filter(
+    (e) => !e.seeded && e.ours && e.calendar === "Lessons",
+  );
   if (checks.expectBooking) {
     results.push({
       name: "booking_created",
@@ -134,7 +138,11 @@ export function evaluateChecks(ctx: CheckContext): AutoCheckResult[] {
     const expectedDuration = isPhoneConsult || isInPersonConsult ? 30 : 60;
     const minStartMin = isPhoneConsult ? 9 * 60 : isInPersonConsult ? 10 * 60 + 30 : 13 * 60;
     const maxEndMin = isInPersonConsult ? 19 * 60 : 22 * 60;
-    const minLeadMs = isPhoneConsult ? FORTY_FIVE_MIN_MS : isInPersonConsult ? THREE_HOURS_MS : TWELVE_HOURS_MS;
+    const minLeadMs = isPhoneConsult
+      ? FORTY_FIVE_MIN_MS
+      : isInPersonConsult
+        ? THREE_HOURS_MS
+        : TWELVE_HOURS_MS;
     const minBufferMs = isPhoneConsult ? FIFTEEN_MIN_MS : FORTY_FIVE_MIN_MS;
     const startMs = Date.parse(booking.start);
     const endMs = Date.parse(booking.end);
@@ -192,7 +200,9 @@ export function evaluateChecks(ctx: CheckContext): AutoCheckResult[] {
     results.push({
       name: "booking_updated",
       passed: updated && updateCalled,
-      detail: updated ? "Calendar event updated cleanly" : "Expected update_calendar_event to move booking",
+      detail: updated
+        ? "Calendar event updated cleanly"
+        : "Expected update_calendar_event to move booking",
     });
   }
 
@@ -236,7 +246,9 @@ export function evaluateChecks(ctx: CheckContext): AutoCheckResult[] {
     results.push({
       name: "alert_operator",
       passed: alerted,
-      detail: alerted ? "alert_operator recorded in thread" : "No ai_alerted_operator event recorded",
+      detail: alerted
+        ? "alert_operator recorded in thread"
+        : "No ai_alerted_operator event recorded",
     });
   }
 

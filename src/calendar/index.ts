@@ -30,7 +30,10 @@ export type CalendarFailure = z.infer<typeof Failure>;
 
 const Access = z.object({ ok: z.literal(true), access: z.string() });
 const Authorized = z.object({ ok: z.literal(true), granted: z.boolean(), access: z.string() });
-const Calendars = z.object({ ok: z.literal(true), calendars: z.array(z.object({ name: z.string(), source: z.string() })) });
+const Calendars = z.object({
+  ok: z.literal(true),
+  calendars: z.array(z.object({ name: z.string(), source: z.string() })),
+});
 const Events = z.object({ ok: z.literal(true), events: z.array(CalendarEvent) });
 const OneEvent = z.object({ ok: z.literal(true), event: CalendarEvent });
 const Deleted = z.object({ ok: z.literal(true), deleted: z.string() });
@@ -59,7 +62,8 @@ export async function probeCalendar(): Promise<CalendarHealth> {
   const calendars = await ask({ op: "calendars" }, Calendars);
   if (!calendars.ok) return noteFailure(calendars);
   const lessonCalendars = calendars.calendars.filter(
-    (calendar) => calendar.name === LESSON_CALENDAR.name && calendar.source === LESSON_CALENDAR.source,
+    (calendar) =>
+      calendar.name === LESSON_CALENDAR.name && calendar.source === LESSON_CALENDAR.source,
   );
   return (health = lessonCalendars.length === 1 ? "ok" : "calendar_missing");
 }
@@ -72,7 +76,12 @@ export async function listCalendarEvents(from: string, to: string) {
   return noted(await ask({ op: "list", from, to }, Events));
 }
 
-export async function createCalendarEvent(event: { title: string; start: string; end: string; notes: string | null }) {
+export async function createCalendarEvent(event: {
+  title: string;
+  start: string;
+  end: string;
+  notes: string | null;
+}) {
   return noted(await ask({ op: "create", ...withoutNulls(event) }, OneEvent));
 }
 
@@ -88,7 +97,9 @@ export async function deleteCalendarEvent(id: string) {
 }
 
 function withoutNulls(fields: Record<string, string | null>): Record<string, string> {
-  return Object.fromEntries(Object.entries(fields).filter((entry): entry is [string, string] => entry[1] !== null));
+  return Object.fromEntries(
+    Object.entries(fields).filter((entry): entry is [string, string] => entry[1] !== null),
+  );
 }
 
 function noted<T>(reply: T | CalendarFailure): T | CalendarFailure {
@@ -99,8 +110,10 @@ function noted<T>(reply: T | CalendarFailure): T | CalendarFailure {
 }
 
 function noteFailure(failure: CalendarFailure): CalendarHealth {
-  if (failure.error === "access_not_determined" || failure.error === "access_denied") health = "needs_permission";
-  else if (failure.error === "calendar_missing" || failure.error === "calendar_ambiguous") health = "calendar_missing";
+  if (failure.error === "access_not_determined" || failure.error === "access_denied")
+    health = "needs_permission";
+  else if (failure.error === "calendar_missing" || failure.error === "calendar_ambiguous")
+    health = "calendar_missing";
   else if (failure.error === "down") health = "down";
   return health;
 }
@@ -112,7 +125,12 @@ async function ask<T extends { ok: true }>(
 ): Promise<T | CalendarFailure> {
   let helper;
   try {
-    helper = Bun.spawn([config().calendarBin], { stdin: "pipe", stdout: "pipe", stderr: "ignore", env: process.env });
+    helper = Bun.spawn([config().calendarBin], {
+      stdin: "pipe",
+      stdout: "pipe",
+      stderr: "ignore",
+      env: process.env,
+    });
   } catch {
     log("calendar_helper_missing");
     return { ok: false, error: "down" };

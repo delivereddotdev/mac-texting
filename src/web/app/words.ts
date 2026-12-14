@@ -1,7 +1,11 @@
 import type { Author, Delivery, Health, ReplyMode } from "./api.ts";
 
 export const REPLY_MODES: { mode: ReplyMode; name: string; meaning: string }[] = [
-  { mode: "auto", name: "Auto", meaning: "The AI answers parents until a consult or free lesson is set." },
+  {
+    mode: "auto",
+    name: "Auto",
+    meaning: "The AI answers parents until a consult or free lesson is set.",
+  },
   {
     mode: "first_only",
     name: "First only",
@@ -39,34 +43,45 @@ const HEALTH_WORDS: { [K in keyof Health]: Partial<Record<string, Problem | "not
   messagesRead: {
     needs_full_disk_access: {
       title: "Can't read texts",
-      detail: "On the Mac Mini, add ~/mac-texting/bin/mac-texting under System Settings, Privacy & Security, Full Disk Access.",
+      detail:
+        "On the Mac Mini, add ~/mac-texting/bin/mac-texting under System Settings, Privacy & Security, Full Disk Access.",
     },
-    down: { title: "Can't read texts", detail: "Reading Messages on the Mac Mini stopped working." },
+    down: {
+      title: "Can't read texts",
+      detail: "Reading Messages on the Mac Mini stopped working.",
+    },
   },
   messagesSend: {
     needs_permission: {
       title: "Can't send texts",
-      detail: "macOS blocked a text. On the Mac Mini, click Allow on the Messages prompt, or turn on Messages for mac-texting under Privacy & Security, Automation.",
+      detail:
+        "macOS blocked a text. On the Mac Mini, click Allow on the Messages prompt, or turn on Messages for mac-texting under Privacy & Security, Automation.",
     },
     failing: {
       title: "Texts not going out",
-      detail: "Messages on the Mac Mini took the last text, then failed to send it. Open Messages there to see the red Not Delivered mark.",
+      detail:
+        "Messages on the Mac Mini took the last text, then failed to send it. Open Messages there to see the red Not Delivered mark.",
     },
     untested: {
       title: "Sending not tried yet",
-      detail: "The first text brings up a Messages prompt on the Mac Mini. Someone there has to click Allow.",
+      detail:
+        "The first text brings up a Messages prompt on the Mac Mini. Someone there has to click Allow.",
     },
   },
   calendar: {
     needs_permission: {
       title: "No calendar access",
-      detail: "At the Mac Mini, have an agent run authorize-calendar, then click Allow Full Access on the prompt.",
+      detail:
+        "At the Mac Mini, have an agent run authorize-calendar, then click Allow Full Access on the prompt.",
     },
     calendar_missing: {
       title: "Calendar not found",
       detail: "The Mac Mini cannot find the iCloud calendar named “Lessons”.",
     },
-    down: { title: "Calendar not working", detail: "The calendar helper on the Mac Mini stopped working." },
+    down: {
+      title: "Calendar not working",
+      detail: "The calendar helper on the Mac Mini stopped working.",
+    },
   },
   ai: {
     no_key: { title: "AI has no key", detail: "The OpenRouter key is missing on the Mac Mini." },

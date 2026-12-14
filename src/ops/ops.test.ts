@@ -14,7 +14,12 @@ import {
   takeOver,
 } from "../conversations/index.ts";
 import { closeStore, db, openStore } from "../store/index.ts";
-import { applyQueuedCommand, flushOpsSync, pendingOutboxCount, resetOpsSyncState } from "./index.ts";
+import {
+  applyQueuedCommand,
+  flushOpsSync,
+  pendingOutboxCount,
+  resetOpsSyncState,
+} from "./index.ts";
 
 function withTempMini<T>(
   envPatch: Record<string, string | undefined>,
@@ -55,7 +60,13 @@ describe("ops sync outbox", () => {
     let opsOnline = false;
     const received: Array<{
       threads: Array<{ phone: string }>;
-      messages: Array<{ miniMessageId: number; author: string; delivery: string | null; route: string | null; text: string }>;
+      messages: Array<{
+        miniMessageId: number;
+        author: string;
+        delivery: string | null;
+        route: string | null;
+        text: string;
+      }>;
       events: Array<{ kind: string }>;
     }> = [];
 
@@ -111,7 +122,9 @@ describe("ops sync outbox", () => {
           const firstMsg = batch.messages.find((m) => m.miniMessageId === ticket.messageId);
           expect(firstMsg?.delivery).toBe("sent");
           expect(firstMsg?.route).toBe("imessage");
-          expect(batch.messages.some((m) => m.author === "parent" && m.text === "Can we meet Thursday?")).toBe(true);
+          expect(
+            batch.messages.some((m) => m.author === "parent" && m.text === "Can we meet Thursday?"),
+          ).toBe(true);
           expect(batch.events.length).toBeGreaterThan(0);
         },
       );
@@ -193,12 +206,16 @@ describe("ops sync outbox", () => {
           });
           expect(await applyQueuedCommand(staleEnvelope)).toBe("expired");
           const afterStale = db()
-            .query<{ held_by_operator: number }, [number]>("SELECT held_by_operator FROM contacts WHERE id = ?")
+            .query<{ held_by_operator: number }, [number]>(
+              "SELECT held_by_operator FROM contacts WHERE id = ?",
+            )
             .get(taken.contactId);
           expect(afterStale?.held_by_operator).toBe(0);
 
           expect(await applyQueuedCommand("{not-json")).toBe("malformed");
-          expect(await applyQueuedCommand(JSON.stringify({ v: 1, kind: "bogus" }))).toBe("malformed");
+          expect(await applyQueuedCommand(JSON.stringify({ v: 1, kind: "bogus" }))).toBe(
+            "malformed",
+          );
 
           const offEnvelope = JSON.stringify({
             v: 1,

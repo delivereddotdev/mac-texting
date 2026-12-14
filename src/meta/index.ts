@@ -14,7 +14,6 @@ import {
 } from "../conversations/index.ts";
 import { code, log } from "../log.ts";
 
-const DEFAULT_EVENT_SOURCE_URL = "https://example.com/";
 const REQUEST_TIMEOUT_MS = 10_000;
 
 export type ActionSource = "website" | "physical_store";
@@ -27,7 +26,12 @@ export type MetaSettings = {
 
 export type MetaSendResult =
   | { ok: true; skipped?: boolean; eventId: string; eventsReceived?: number }
-  | { ok: false; reason: "not_configured" | "contact_not_found" | "request_failed"; status?: number; error?: string };
+  | {
+      ok: false;
+      reason: "not_configured" | "contact_not_found" | "request_failed";
+      status?: number;
+      error?: string;
+    };
 
 export type PurchaseInput = {
   phone: string;
@@ -48,7 +52,12 @@ export type PurchaseResult =
     }
   | {
       ok: false;
-      reason: "invalid_phone" | "invalid_value" | "invalid_currency" | "not_configured" | "request_failed";
+      reason:
+        | "invalid_phone"
+        | "invalid_value"
+        | "invalid_currency"
+        | "not_configured"
+        | "request_failed";
       status?: number;
       error?: string;
     };
@@ -73,7 +82,8 @@ function readSecret(name: string): string | null {
 export function readMetaConfig(): MetaSettings | null {
   const accessToken = readSecret("META_CAPI_ACCESS_TOKEN");
   if (accessToken === null) return null;
-  const pixelId = readSecret("META_PIXEL_ID") ?? config().metaPixelId;
+  const pixelId = readSecret("META_PIXEL_ID");
+  if (!pixelId) return null;
   return {
     pixelId,
     accessToken,
@@ -86,7 +96,10 @@ function sha256(value: string): string {
 }
 
 function normalizeNamePart(value: string): string {
-  return value.trim().toLowerCase().replace(/[^a-z\p{L}]/gu, "");
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z\p{L}]/gu, "");
 }
 
 function buildUserData(input: {
@@ -141,7 +154,10 @@ async function postMetaEvent(
     customData?: Record<string, unknown>;
     testEventCode?: string;
   },
-): Promise<{ ok: true; eventsReceived: number | null; actionSource: ActionSource } | { ok: false; status?: number; error: string }> {
+): Promise<
+  | { ok: true; eventsReceived: number | null; actionSource: ActionSource }
+  | { ok: false; status?: number; error: string }
+> {
   const actionSource = resolveActionSource(input.attribution);
   const event: Record<string, unknown> = {
     event_name: input.eventName,
@@ -155,9 +171,7 @@ async function postMetaEvent(
       attribution: input.attribution,
     }),
   };
-  if (actionSource === "website") {
-    event.event_source_url = input.attribution?.landingUrl || DEFAULT_EVENT_SOURCE_URL;
-  } else if (input.attribution?.landingUrl) {
+  if (input.attribution?.landingUrl) {
     event.event_source_url = input.attribution.landingUrl;
   }
   if (input.customData !== undefined) {
@@ -171,18 +185,22 @@ async function postMetaEvent(
     payload.test_event_code = input.testEventCode;
   }
   try {
-    const response = await fetch(`${settings.baseUrl}/${encodeURIComponent(settings.pixelId)}/events`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    });
+    const response = await fetch(
+      `${settings.baseUrl}/${encodeURIComponent(settings.pixelId)}/events`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      },
+    );
     const body = (await response.json().catch(() => null)) as {
       events_received?: unknown;
       error?: { message?: unknown };
     } | null;
     if (!response.ok) {
-      const message = typeof body?.error?.message === "string" ? body.error.message : `HTTP ${response.status}`;
+      const message =
+        typeof body?.error?.message === "string" ? body.error.message : `HTTP ${response.status}`;
       return { ok: false, status: response.status, error: message };
     }
     const eventsReceived = typeof body?.events_received === "number" ? body.events_received : null;
@@ -203,7 +221,11 @@ export async function sendLeadForContact(contactId: ContactId): Promise<MetaSend
   }
   const settings = readMetaConfig();
   if (settings === null) {
-    log("meta_event_skipped", { contact: contactId, eventName: code("Lead"), reason: code("not_configured") });
+    log("meta_event_skipped", {
+      contact: contactId,
+      eventName: code("Lead"),
+      reason: code("not_configured"),
+    });
     return { ok: false, reason: "not_configured" };
   }
   const outcome = await postMetaEvent(settings, {
@@ -225,7 +247,11 @@ export async function sendLeadForContact(contactId: ContactId): Promise<MetaSend
       eventId,
       eventsReceived: outcome.eventsReceived,
     });
-    return { ok: true, eventId, ...(outcome.eventsReceived === null ? {} : { eventsReceived: outcome.eventsReceived }) };
+    return {
+      ok: true,
+      eventId,
+      ...(outcome.eventsReceived === null ? {} : { eventsReceived: outcome.eventsReceived }),
+    };
   }
   log("meta_event_failed", {
     contact: contactId,
@@ -251,7 +277,11 @@ export async function sendScheduleForContact(contactId: ContactId): Promise<Meta
   }
   const settings = readMetaConfig();
   if (settings === null) {
-    log("meta_event_skipped", { contact: contactId, eventName: code("Schedule"), reason: code("not_configured") });
+    log("meta_event_skipped", {
+      contact: contactId,
+      eventName: code("Schedule"),
+      reason: code("not_configured"),
+    });
     return { ok: false, reason: "not_configured" };
   }
   const outcome = await postMetaEvent(settings, {
@@ -273,7 +303,11 @@ export async function sendScheduleForContact(contactId: ContactId): Promise<Meta
       eventId,
       eventsReceived: outcome.eventsReceived,
     });
-    return { ok: true, eventId, ...(outcome.eventsReceived === null ? {} : { eventsReceived: outcome.eventsReceived }) };
+    return {
+      ok: true,
+      eventId,
+      ...(outcome.eventsReceived === null ? {} : { eventsReceived: outcome.eventsReceived }),
+    };
   }
   log("meta_event_failed", {
     contact: contactId,
@@ -291,7 +325,8 @@ export async function sendScheduleForContact(contactId: ContactId): Promise<Meta
 export async function sendPurchaseEvent(input: PurchaseInput): Promise<PurchaseResult> {
   const phone = parsePhone(input.phone);
   if (phone === null) return { ok: false, reason: "invalid_phone" };
-  if (!Number.isFinite(input.value) || input.value <= 0) return { ok: false, reason: "invalid_value" };
+  if (!Number.isFinite(input.value) || input.value <= 0)
+    return { ok: false, reason: "invalid_value" };
   const currency = (input.currency ?? "USD").trim().toUpperCase();
   if (!/^[A-Z]{3}$/.test(currency)) return { ok: false, reason: "invalid_currency" };
   const settings = readMetaConfig();
@@ -317,13 +352,18 @@ export async function sendPurchaseEvent(input: PurchaseInput): Promise<PurchaseR
       eventsReceived: outcome.eventsReceived,
     });
     if (profile !== null && !input.testEventCode?.trim()) {
-      recordMetaEvent(profile.contactId, true, `Sent Meta Purchase event (${input.value} ${currency}).`, {
-        eventName: "Purchase",
-        eventId,
-        value: input.value,
-        currency,
-        eventsReceived: outcome.eventsReceived,
-      });
+      recordMetaEvent(
+        profile.contactId,
+        true,
+        `Sent Meta Purchase event (${input.value} ${currency}).`,
+        {
+          eventName: "Purchase",
+          eventId,
+          value: input.value,
+          currency,
+          eventsReceived: outcome.eventsReceived,
+        },
+      );
     }
     return {
       ok: true,
@@ -339,11 +379,16 @@ export async function sendPurchaseEvent(input: PurchaseInput): Promise<PurchaseR
     status: outcome.status ?? null,
   });
   if (profile !== null && !input.testEventCode?.trim()) {
-    recordMetaEvent(profile.contactId, false, `Could not send Meta Purchase event (${input.value} ${currency}).`, {
-      eventName: "Purchase",
-      eventId,
-      status: outcome.status ?? null,
-    });
+    recordMetaEvent(
+      profile.contactId,
+      false,
+      `Could not send Meta Purchase event (${input.value} ${currency}).`,
+      {
+        eventName: "Purchase",
+        eventId,
+        status: outcome.status ?? null,
+      },
+    );
   }
   return { ok: false, reason: "request_failed", status: outcome.status, error: outcome.error };
 }
@@ -354,17 +399,23 @@ export async function probeMetaCapi(): Promise<{
 }> {
   const settings = readMetaConfig();
   if (settings === null) {
-    return { health: "not_configured", detail: "missing META_CAPI_ACCESS_TOKEN" };
+    return { health: "not_configured", detail: "missing META_CAPI_ACCESS_TOKEN or META_PIXEL_ID" };
   }
   try {
-    const response = await fetch(`${settings.baseUrl}/${encodeURIComponent(settings.pixelId)}/events`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ data: [], access_token: settings.accessToken }),
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    });
-    const body = (await response.json().catch(() => null)) as { error?: { message?: unknown; code?: unknown } } | null;
-    const message = typeof body?.error?.message === "string" ? body.error.message : `HTTP ${response.status}`;
+    const response = await fetch(
+      `${settings.baseUrl}/${encodeURIComponent(settings.pixelId)}/events`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ data: [], access_token: settings.accessToken }),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      },
+    );
+    const body = (await response.json().catch(() => null)) as {
+      error?: { message?: unknown; code?: unknown };
+    } | null;
+    const message =
+      typeof body?.error?.message === "string" ? body.error.message : `HTTP ${response.status}`;
     if (response.ok || (response.status === 400 && message.includes("data must be non-empty"))) {
       return { health: "ok", detail: null };
     }

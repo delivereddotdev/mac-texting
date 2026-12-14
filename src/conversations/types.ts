@@ -12,7 +12,12 @@ export type ContactId = Brand<number, "ContactId">;
 export type Phone = Brand<string, "Phone">;
 
 export type SendTicket = Brand<
-  { readonly messageId: number; readonly contactId: ContactId; readonly to: Phone; readonly text: string },
+  {
+    readonly messageId: number;
+    readonly contactId: ContactId;
+    readonly to: Phone;
+    readonly text: string;
+  },
   "SendTicket"
 >;
 

@@ -3,7 +3,13 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { LESSON_CALENDAR } from "../dev/fake-calendar.ts";
-import { eventsOf, messagesOf, REPO_ROOT, startTestService, type TestService } from "../dev/testkit.ts";
+import {
+  eventsOf,
+  messagesOf,
+  REPO_ROOT,
+  startTestService,
+  type TestService,
+} from "../dev/testkit.ts";
 import { until } from "../dev/until.ts";
 import { nextDayNudgeIso } from "./clock.ts";
 import { nudgeFor, renderGreetingParts } from "./content/index.ts";
@@ -34,7 +40,11 @@ afterEach(async () => {
 });
 
 function failureOf(text: string): string | null {
-  return db().query<{ failure: string | null }, [string]>("SELECT failure FROM messages WHERE text = ?").get(text)?.failure ?? null;
+  return (
+    db()
+      .query<{ failure: string | null }, [string]>("SELECT failure FROM messages WHERE text = ?")
+      .get(text)?.failure ?? null
+  );
 }
 
 async function settle(ms = 1_500): Promise<void> {
@@ -51,9 +61,13 @@ describe("leads", () => {
     const thread = await app.waitForThread(
       contactId,
       "first message sent",
-      (t) => messagesOf(t).length === expected.length && messagesOf(t).every((m: any) => m.delivery === "sent"),
+      (t) =>
+        messagesOf(t).length === expected.length &&
+        messagesOf(t).every((m: any) => m.delivery === "sent"),
     );
-    expect(messagesOf(thread).map((m) => [m.author, m.delivery])).toEqual(expected.map(() => ["auto", "sent"]));
+    expect(messagesOf(thread).map((m) => [m.author, m.delivery])).toEqual(
+      expected.map(() => ["auto", "sent"]),
+    );
     expect(thread.contact.siteLanguage).toBe("ko");
     expect(thread.contact.displayName).toBe("김민수");
     expect(thread.contact.fields).toEqual({ parentName: "김민수" });
@@ -61,7 +75,11 @@ describe("leads", () => {
     const again = await app.post("/api/leads", { phone: "(469) 555-0134" });
     expect(again.body).toEqual({ contactId, created: false });
     app.messages.parentTexts(PARENT, "Hello?");
-    await app.waitForThread(contactId, "parent text stored", (t) => messagesOf(t).length === expected.length + 1);
+    await app.waitForThread(
+      contactId,
+      "parent text stored",
+      (t) => messagesOf(t).length === expected.length + 1,
+    );
     app.advanceClock(10);
     await settle();
 
@@ -77,7 +95,10 @@ describe("leads", () => {
     await settle(500);
 
     expect(app.messages.textsTo(PARENT)).toEqual([]);
-    expect(eventsOf(await app.thread(contactId))).toEqual(["lead_received", "first_message_skipped"]);
+    expect(eventsOf(await app.thread(contactId))).toEqual([
+      "lead_received",
+      "first_message_skipped",
+    ]);
   });
 
   test("a lead with a phone number that cannot be read is refused", async () => {
@@ -94,24 +115,56 @@ describe("AI turns", () => {
     const contactId = await app.addLead(PARENT);
     await app.waitForTexts(PARENT, 2);
     app.openai.planTurn([
-      { call: "update_contact", args: { parentName: "Dana", childName: "Leo", childGrade: "3rd", homeAddress: null, notes: null } },
+      {
+        call: "update_contact",
+        args: {
+          parentName: "Dana",
+          childName: "Leo",
+          childGrade: "3rd",
+          homeAddress: null,
+          notes: null,
+        },
+      },
       { call: "send_message", args: { text: "Hi Dana! Tuesday at 4pm works." } },
     ]);
 
     app.messages.parentTexts(PARENT, "Hi! I'm Dana.");
     app.messages.parentTexts(PARENT, "My son Leo is in 3rd grade.");
-    await app.waitForThread(contactId, "both parent texts stored", (t) => messagesOf(t).length === 4);
+    await app.waitForThread(
+      contactId,
+      "both parent texts stored",
+      (t) => messagesOf(t).length === 4,
+    );
     app.advanceClock(6);
 
-    expect(await app.waitForTexts(PARENT, 3)).toEqual([...greeting("en"), "Hi Dana! Tuesday at 4pm works."]);
-    const thread = await app.waitForThread(contactId, "AI text recorded", (t) => messagesOf(t).at(-1)?.delivery === "sent");
-    expect(messagesOf(thread).map((m) => m.author)).toEqual(["auto", "auto", "parent", "parent", "ai"]);
+    expect(await app.waitForTexts(PARENT, 3)).toEqual([
+      ...greeting("en"),
+      "Hi Dana! Tuesday at 4pm works.",
+    ]);
+    const thread = await app.waitForThread(
+      contactId,
+      "AI text recorded",
+      (t) => messagesOf(t).at(-1)?.delivery === "sent",
+    );
+    expect(messagesOf(thread).map((m) => m.author)).toEqual([
+      "auto",
+      "auto",
+      "parent",
+      "parent",
+      "ai",
+    ]);
     expect(thread.contact.displayName).toBe("Dana");
-    expect(thread.contact.fields).toEqual({ parentName: "Dana", childName: "Leo", childGrade: "3rd" });
+    expect(thread.contact.fields).toEqual({
+      parentName: "Dana",
+      childName: "Leo",
+      childGrade: "3rd",
+    });
     expect(eventsOf(thread)).toContain("contact_updated");
 
     const firstRequest = app.openai.requests[0]!;
-    expect(firstRequest.input.map((item) => [item.role, item.content?.[0]?.text.split(":")[0]])).toEqual([
+    expect(
+      firstRequest.input.map((item) => [item.role, item.content?.[0]?.text.split(":")[0]]),
+    ).toEqual([
       ["system", "SERVER NOTE (turn 1)"],
       ["system", "SERVER NOTE"],
       ["system", "SERVER NOTE"],
@@ -132,10 +185,18 @@ describe("AI turns", () => {
 
     app.messages.parentTexts(PARENT, "Do you teach on weekends?");
     app.messages.operatorTypes(PARENT, "Hi, this is Alex! Yes, Saturdays.");
-    const held = await app.waitForThread(contactId, "Alex holds the thread", (t) => t.contact.heldByOperator);
+    const held = await app.waitForThread(
+      contactId,
+      "Alex holds the thread",
+      (t) => t.contact.heldByOperator,
+    );
     expect(messagesOf(held).map((m) => m.author)).toEqual(["auto", "auto", "parent", "operator"]);
     app.messages.parentTexts(PARENT, "Great, Saturday at 10?");
-    await app.waitForThread(contactId, "second parent text stored", (t) => messagesOf(t).length === 5);
+    await app.waitForThread(
+      contactId,
+      "second parent text stored",
+      (t) => messagesOf(t).length === 5,
+    );
     app.advanceClock(10);
     await settle();
     expect(app.openai.requests).toEqual([]);
@@ -146,7 +207,13 @@ describe("AI turns", () => {
 
     const input = app.openai.requests[0]!.input.map((item) => item.content?.[0]?.text ?? "");
     expect(input[0]).toContain("Alex handed this thread back to you.");
-    expect(input.some((text) => text.startsWith("OPERATOR TEXTED (") && text.endsWith("Hi, this is Alex! Yes, Saturdays."))).toBe(true);
+    expect(
+      input.some(
+        (text) =>
+          text.startsWith("OPERATOR TEXTED (") &&
+          text.endsWith("Hi, this is Alex! Yes, Saturdays."),
+      ),
+    ).toBe(true);
     expect(input.slice(-1)).toEqual(["Great, Saturday at 10?"]);
   });
 
@@ -163,11 +230,17 @@ describe("AI turns", () => {
     await until("the turn to start", () => app.openai.requests.length > 0);
     await app.post(`/api/contacts/${contactId}/take-over`);
     await until("the refusal to reach the model", () =>
-      app.openai.requests.some((r) => r.input.some((i) => i.output?.startsWith("Not sent: Alex has taken over"))),
+      app.openai.requests.some((r) =>
+        r.input.some((i) => i.output?.startsWith("Not sent: Alex has taken over")),
+      ),
     );
 
     expect(app.messages.textsTo(PARENT)).toEqual(greeting("en"));
-    expect(messagesOf(await app.thread(contactId)).map((m) => m.author)).toEqual(["auto", "auto", "parent"]);
+    expect(messagesOf(await app.thread(contactId)).map((m) => m.author)).toEqual([
+      "auto",
+      "auto",
+      "parent",
+    ]);
   });
 
   test("an AI text waiting behind a slow send is refused when Alex takes over before it goes out", async () => {
@@ -184,11 +257,16 @@ describe("AI turns", () => {
     await app.post(`/api/contacts/${contactId}/take-over`);
     app.messages.releaseHeldSends();
     await until("the refusal to reach the model", () =>
-      app.openai.requests.some((r) => r.input.some((i) => i.output?.startsWith("Not sent: Alex has taken over"))),
+      app.openai.requests.some((r) =>
+        r.input.some((i) => i.output?.startsWith("Not sent: Alex has taken over")),
+      ),
     );
 
     expect(app.messages.textsTo(PARENT)).toEqual([greeting("en")[0]]);
-    expect(messagesOf(await app.thread(contactId)).map((m) => m.author)).toEqual(["auto", "parent"]);
+    expect(messagesOf(await app.thread(contactId)).map((m) => m.author)).toEqual([
+      "auto",
+      "parent",
+    ]);
   });
 
   test("a parent still texting while another parent's turn runs is answered only after they go quiet", async () => {
@@ -199,27 +277,44 @@ describe("AI turns", () => {
     const second = await app.addLead(OTHER);
     await app.waitForTexts(PARENT, 2);
     await app.waitForTexts(OTHER, 2);
-    app.openai.planTurn([{ wait: 1_500 }, { call: "send_message", args: { text: "Hi first parent." } }]);
+    app.openai.planTurn([
+      { wait: 1_500 },
+      { call: "send_message", args: { text: "Hi first parent." } },
+    ]);
 
     app.messages.parentTexts(PARENT, "Hello from the first parent");
     app.messages.parentTexts(OTHER, "Hello from the second parent");
-    await app.waitForThread(second, "second parent's text stored", (t) => messagesOf(t).length === 3);
+    await app.waitForThread(
+      second,
+      "second parent's text stored",
+      (t) => messagesOf(t).length === 3,
+    );
     app.advanceClock(6);
     await until("the first parent's turn to start", () => app.openai.requests.length > 0);
     app.messages.parentTexts(OTHER, "and one more thing");
-    await app.waitForThread(second, "second parent's burst stored", (t) => messagesOf(t).length === 4);
+    await app.waitForThread(
+      second,
+      "second parent's burst stored",
+      (t) => messagesOf(t).length === 4,
+    );
     await app.waitForTexts(PARENT, 3);
     await settle();
     expect(app.messages.textsTo(OTHER)).toHaveLength(2);
-    expect(messagesOf(await app.thread(first)).map((m) => m.author)).toEqual(["auto", "auto", "parent", "ai"]);
+    expect(messagesOf(await app.thread(first)).map((m) => m.author)).toEqual([
+      "auto",
+      "auto",
+      "parent",
+      "ai",
+    ]);
 
     app.advanceClock(6);
     await app.waitForTexts(OTHER, 3);
-    const secondTurn = app.openai.requests.find((r) => r.input.some((i) => i.content?.[0]?.text === "and one more thing"))!;
-    expect(secondTurn.input.filter((i) => i.role === "user").map((i) => i.content?.[0]?.text)).toEqual([
-      "Hello from the second parent",
-      "and one more thing",
-    ]);
+    const secondTurn = app.openai.requests.find((r) =>
+      r.input.some((i) => i.content?.[0]?.text === "and one more thing"),
+    )!;
+    expect(
+      secondTurn.input.filter((i) => i.role === "user").map((i) => i.content?.[0]?.text),
+    ).toEqual(["Hello from the second parent", "and one more thing"]);
   });
 
   test("changing a thread's mode never answers its old texts", async () => {
@@ -230,7 +325,10 @@ describe("AI turns", () => {
     await app.waitForThread(contactId, "parent text stored", (t) => messagesOf(t).length === 3);
 
     const thread = (await app.put(`/api/contacts/${contactId}/reply-mode`, { mode: "auto" })).body;
-    expect([thread.contact.replyModeOverride, thread.contact.effectiveReplyMode]).toEqual(["auto", "auto"]);
+    expect([thread.contact.replyModeOverride, thread.contact.effectiveReplyMode]).toEqual([
+      "auto",
+      "auto",
+    ]);
     app.advanceClock(10);
     await settle();
     expect(app.openai.requests).toEqual([]);
@@ -239,7 +337,9 @@ describe("AI turns", () => {
     await app.waitForThread(contactId, "new parent text stored", (t) => messagesOf(t).length === 4);
     app.advanceClock(6);
     await app.waitForTexts(PARENT, 3);
-    const userTexts = app.openai.requests[0]!.input.filter((i) => i.role === "user").map((i) => i.content?.[0]?.text);
+    const userTexts = app.openai.requests[0]!.input.filter((i) => i.role === "user").map(
+      (i) => i.content?.[0]?.text,
+    );
     expect(userTexts).toEqual(["Old question", "New question"]);
   });
 
@@ -266,7 +366,11 @@ describe("AI turns", () => {
     await app.waitForTexts(PARENT, 4);
     const nextHistory = app.openai.requests.at(-1)!.input;
     const call = nextHistory.find((item) => item.type === "function_call")!;
-    expect(nextHistory.find((item) => item.type === "function_call_output" && item.call_id === call.call_id)?.output).toBe("Sent.");
+    expect(
+      nextHistory.find(
+        (item) => item.type === "function_call_output" && item.call_id === call.call_id,
+      )?.output,
+    ).toBe("Sent.");
     expect(eventsOf(await app.thread(contactId))).not.toContain("turn_failed");
   });
 
@@ -276,7 +380,16 @@ describe("AI turns", () => {
     const contactId = await app.addLead(PARENT);
     await app.waitForTexts(PARENT, 2);
     app.openai.planTurn([
-      { call: "update_contact", args: { parentName: "Dana", childName: null, childGrade: null, homeAddress: null, notes: null } },
+      {
+        call: "update_contact",
+        args: {
+          parentName: "Dana",
+          childName: null,
+          childGrade: null,
+          homeAddress: null,
+          notes: null,
+        },
+      },
       { fail: 400 },
     ]);
     app.openai.planTurn([{ fail: 400 }]);
@@ -292,7 +405,10 @@ describe("AI turns", () => {
     await settle();
     app.advanceClock(121);
 
-    expect(await app.waitForTexts(PARENT, 3)).toEqual([...greeting("en"), "Sorry for the wait, Dana!"]);
+    expect(await app.waitForTexts(PARENT, 3)).toEqual([
+      ...greeting("en"),
+      "Sorry for the wait, Dana!",
+    ]);
     expect(eventsOf(await app.thread(contactId))).not.toContain("turn_failed");
   });
 
@@ -314,7 +430,9 @@ describe("AI turns", () => {
     await until("second try", () => app.openai.requests.length === 2);
     await settle();
     app.advanceClock(121);
-    const thread = await app.waitForThread(contactId, "turn failed event", (t) => eventsOf(t).includes("turn_failed"));
+    const thread = await app.waitForThread(contactId, "turn failed event", (t) =>
+      eventsOf(t).includes("turn_failed"),
+    );
 
     expect(thread.timeline.at(-1).text).toBe("The AI could not reply after 3 tries.");
     expect((await app.get("/api/state")).body.health.ai).toBe("failing");
@@ -328,7 +446,10 @@ describe("AI turns", () => {
     await app.waitForTexts(PARENT, 2);
     app.openai.planTurn([{ fail: 400 }]);
     app.openai.planTurn([{ fail: 400 }]);
-    app.openai.planTurn([{ wait: 1_500 }, { call: "send_message", args: { text: "Hi! Sorry for the wait." } }]);
+    app.openai.planTurn([
+      { wait: 1_500 },
+      { call: "send_message", args: { text: "Hi! Sorry for the wait." } },
+    ]);
     app.openai.planTurn([{ fail: 400 }]);
 
     app.messages.parentTexts(PARENT, "Hello?");
@@ -358,8 +479,21 @@ describe("AI turns", () => {
     let bookedEarlier = "";
     const app = await start({
       prepare({ calendar }) {
-        calendar.addBusy({ name: "Home", source: "iCloud" }, { start: "2026-11-24T21:00:00Z", end: "2026-11-24T22:00:00Z", title: "Dentist", notes: "" });
-        bookedEarlier = calendar.addBookedEarlier({ start: "2026-11-25T22:00:00Z", end: "2026-11-25T23:00:00Z", title: "Free lesson: Mia", notes: "" });
+        calendar.addBusy(
+          { name: "Home", source: "iCloud" },
+          {
+            start: "2026-11-24T21:00:00Z",
+            end: "2026-11-24T22:00:00Z",
+            title: "Dentist",
+            notes: "",
+          },
+        );
+        bookedEarlier = calendar.addBookedEarlier({
+          start: "2026-11-25T22:00:00Z",
+          end: "2026-11-25T23:00:00Z",
+          title: "Free lesson: Mia",
+          notes: "",
+        });
         personalEvent = calendar.addBusy(LESSON_CALENDAR, {
           start: "2026-11-26T01:00:00Z",
           end: "2026-11-26T02:00:00Z",
@@ -372,9 +506,23 @@ describe("AI turns", () => {
     const contactId = await app.addLead(PARENT);
     await app.waitForTexts(PARENT, 2);
     app.openai.planTurn([
-      { call: "read_calendar", args: { from: "2026-11-24T00:00:00-06:00", to: "2026-11-27T00:00:00-06:00" } },
-      { call: "create_calendar_event", args: { title: "Free lesson: Leo", start: "2026-11-24T16:00:00-06:00", end: "2026-11-24T17:00:00-06:00", notes: null } },
-      { call: "update_calendar_event", args: { id: personalEvent, title: "Mine now", start: null, end: null, notes: null } },
+      {
+        call: "read_calendar",
+        args: { from: "2026-11-24T00:00:00-06:00", to: "2026-11-27T00:00:00-06:00" },
+      },
+      {
+        call: "create_calendar_event",
+        args: {
+          title: "Free lesson: Leo",
+          start: "2026-11-24T16:00:00-06:00",
+          end: "2026-11-24T17:00:00-06:00",
+          notes: null,
+        },
+      },
+      {
+        call: "update_calendar_event",
+        args: { id: personalEvent, title: "Mine now", start: null, end: null, notes: null },
+      },
       { call: "send_message", args: { text: "Booked for Tuesday at 4pm!" } },
     ]);
 
@@ -382,7 +530,9 @@ describe("AI turns", () => {
     await app.waitForThread(contactId, "parent text stored", (t) => messagesOf(t).length === 3);
     app.advanceClock(6);
     await app.waitForTexts(PARENT, 3);
-    const thread = await app.waitForThread(contactId, "calendar event recorded", (t) => eventsOf(t).includes("calendar_event_created"));
+    const thread = await app.waitForThread(contactId, "calendar event recorded", (t) =>
+      eventsOf(t).includes("calendar_event_created"),
+    );
 
     expect(app.calendar.events().map((e) => [e.calendar.name, e.title, e.start])).toEqual([
       ["Home", "Dentist", "2026-11-24T21:00:00Z"],
@@ -398,7 +548,13 @@ describe("AI turns", () => {
       .input.filter((i) => i.type === "function_call_output")
       .map((i) => i.output);
     expect(JSON.parse(outputs[0]!).events).toEqual([
-      { bookedByYou: false, start: "2026-11-24T15:00:00-06:00", end: "2026-11-24T16:00:00-06:00", allDay: false, busy: true },
+      {
+        bookedByYou: false,
+        start: "2026-11-24T15:00:00-06:00",
+        end: "2026-11-24T16:00:00-06:00",
+        allDay: false,
+        busy: true,
+      },
       {
         id: bookedEarlier,
         title: "Free lesson: Mia",
@@ -409,17 +565,34 @@ describe("AI turns", () => {
         allDay: false,
         busy: true,
       },
-      { bookedByYou: false, start: "2026-11-25T19:00:00-06:00", end: "2026-11-25T20:00:00-06:00", allDay: false, busy: true },
+      {
+        bookedByYou: false,
+        start: "2026-11-25T19:00:00-06:00",
+        end: "2026-11-25T20:00:00-06:00",
+        allDay: false,
+        busy: true,
+      },
     ]);
     expect(JSON.parse(outputs[1]!).created.bookedByYou).toBe(true);
     expect(outputs[2]).toBe("Refused: that event was not created in this thread.");
     expect(JSON.stringify(app.openai.requests)).not.toContain("Dinner with Sam");
     expect(JSON.stringify(app.openai.requests)).not.toContain("Bring the gift");
 
-    expect(app.calendar.ask({ op: "update", id: personalEvent, title: "Mine now" })).toEqual({ ok: false, error: "not_ours" });
-    expect(app.calendar.ask({ op: "delete", id: personalEvent })).toEqual({ ok: false, error: "not_ours" });
-    expect(app.calendar.ask({ op: "delete", id: bookedEarlier })).toEqual({ ok: true, deleted: bookedEarlier });
-    expect(app.calendar.events().find((e) => e.id === personalEvent)?.title).toBe("Dinner with Sam");
+    expect(app.calendar.ask({ op: "update", id: personalEvent, title: "Mine now" })).toEqual({
+      ok: false,
+      error: "not_ours",
+    });
+    expect(app.calendar.ask({ op: "delete", id: personalEvent })).toEqual({
+      ok: false,
+      error: "not_ours",
+    });
+    expect(app.calendar.ask({ op: "delete", id: bookedEarlier })).toEqual({
+      ok: true,
+      deleted: bookedEarlier,
+    });
+    expect(app.calendar.events().find((e) => e.id === personalEvent)?.title).toBe(
+      "Dinner with Sam",
+    );
   });
 });
 
@@ -437,8 +610,12 @@ describe("Messages", () => {
     app.advanceClock(6);
     await app.waitForTexts(PARENT, 3);
 
-    expect((await app.get("/api/contacts")).body.contacts.map((c: any) => c.phone)).toEqual([PARENT]);
-    expect(messagesOf(await app.thread(contactId)).map((m) => m.text)).not.toContain("a group chat that includes the parent");
+    expect((await app.get("/api/contacts")).body.contacts.map((c: any) => c.phone)).toEqual([
+      PARENT,
+    ]);
+    expect(messagesOf(await app.thread(contactId)).map((m) => m.text)).not.toContain(
+      "a group chat that includes the parent",
+    );
     expect(JSON.stringify(app.openai.requests)).not.toContain("someone else");
     expect(JSON.stringify(app.openai.requests)).not.toContain("group chat");
   });
@@ -446,7 +623,11 @@ describe("Messages", () => {
   test("a send macOS blocks is shown as not sent, reported in health, and not retried", async () => {
     const app = await start({ prepare: ({ messages }) => messages.planSend("blocked") });
     const contactId = await app.addLead(PARENT);
-    const thread = await app.waitForThread(contactId, "send gave up", (t) => messagesOf(t)[0]?.delivery === "not_sent");
+    const thread = await app.waitForThread(
+      contactId,
+      "send gave up",
+      (t) => messagesOf(t)[0]?.delivery === "not_sent",
+    );
 
     expect(messagesOf(thread)[0].author).toBe("auto");
     expect((await app.get("/api/state")).body.health.messagesSend).toBe("needs_permission");
@@ -473,10 +654,18 @@ describe("Messages", () => {
   test("a send cut off by a restart is in doubt and never sent again", async () => {
     const app = await start({ prepare: ({ messages }) => messages.planSend("hang_unsent") });
     const contactId = await app.addLead(PARENT);
-    await app.waitForThread(contactId, "send under way", (t) => messagesOf(t)[0]?.delivery === "sending");
+    await app.waitForThread(
+      contactId,
+      "send under way",
+      (t) => messagesOf(t)[0]?.delivery === "sending",
+    );
 
     await app.restart();
-    const thread = await app.waitForThread(contactId, "send in doubt", (t) => messagesOf(t)[0]?.delivery === "in_doubt");
+    const thread = await app.waitForThread(
+      contactId,
+      "send in doubt",
+      (t) => messagesOf(t)[0]?.delivery === "in_doubt",
+    );
     await settle();
     expect(messagesOf(thread)).toHaveLength(1);
     expect(app.messages.textsTo(PARENT)).toEqual([]);
@@ -518,17 +707,30 @@ describe("Messages", () => {
     expect(messagesOf(await app.thread(contactId)).at(-1).delivery).toBe("sending");
 
     app.messages.messagesDecides(PARENT, "failed");
-    const thread = await app.waitForThread(contactId, "Messages failed the text", (t) => messagesOf(t).at(-1)?.delivery === "not_sent");
+    const thread = await app.waitForThread(
+      contactId,
+      "Messages failed the text",
+      (t) => messagesOf(t).at(-1)?.delivery === "not_sent",
+    );
     expect(messagesOf(thread).map((m) => [m.author, m.delivery, m.route])).toEqual([
       ["auto", "sent", "imessage"],
       ["auto", "sent", "imessage"],
       ["parent", null, null],
       ["ai", "not_sent", "sms"],
     ]);
-    expect(app.messages.sendsTo(PARENT).map((s) => s.service)).toEqual(["iMessage", "iMessage", "iMessage", "SMS"]);
+    expect(app.messages.sendsTo(PARENT).map((s) => s.service)).toEqual([
+      "iMessage",
+      "iMessage",
+      "iMessage",
+      "SMS",
+    ]);
     expect(failureOf("Tuesday at 4pm works.")).toBe("messages_error_4");
-    const conversation = await until("the AI to hear back", () =>
-      app.openai.requests.flatMap((r) => r.input).find((item) => item.type === "function_call_output") ?? null,
+    const conversation = await until(
+      "the AI to hear back",
+      () =>
+        app.openai.requests
+          .flatMap((r) => r.input)
+          .find((item) => item.type === "function_call_output") ?? null,
     );
     expect(conversation.output).toBe("Not sent: Messages could not send it.");
     expect((await app.get("/api/state")).body.health.messagesSend).toBe("failing");
@@ -536,7 +738,9 @@ describe("Messages", () => {
   });
 
   test("a text Messages takes and later delivers is sent", async () => {
-    const app = await start({ prepare: ({ messages }) => messages.planSend("messages_decides_later") });
+    const app = await start({
+      prepare: ({ messages }) => messages.planSend("messages_decides_later"),
+    });
     const contactId = await app.addLead(PARENT);
     await app.waitForTexts(PARENT, 1);
     await settle(3_000);
@@ -552,13 +756,19 @@ describe("Messages", () => {
   });
 
   test("a text Messages never decides on is in doubt and never sent again", async () => {
-    const app = await start({ prepare: ({ messages }) => messages.planSend("messages_decides_later") });
+    const app = await start({
+      prepare: ({ messages }) => messages.planSend("messages_decides_later"),
+    });
     const contactId = await app.addLead(PARENT);
     await app.waitForTexts(PARENT, 1);
     await settle(3_000);
 
     app.advanceClock(121);
-    const thread = await app.waitForThread(contactId, "send in doubt", (t) => messagesOf(t)[0]?.delivery === "in_doubt");
+    const thread = await app.waitForThread(
+      contactId,
+      "send in doubt",
+      (t) => messagesOf(t)[0]?.delivery === "in_doubt",
+    );
     expect(failureOf(greeting("en")[0]!)).toBe("messages_unconfirmed");
     await settle();
     expect(messagesOf(thread)).toHaveLength(1);
@@ -581,8 +791,18 @@ describe("Messages", () => {
     app.advanceClock(6);
     await settle();
 
-    expect(app.messages.read().rows.filter((r) => !r.is_from_me).map((r) => r.text)).toHaveLength(4);
-    expect(messagesOf(await app.thread(contactId)).map((m) => m.author)).toEqual(["auto", "auto", "parent", "ai"]);
+    expect(
+      app.messages
+        .read()
+        .rows.filter((r) => !r.is_from_me)
+        .map((r) => r.text),
+    ).toHaveLength(4);
+    expect(messagesOf(await app.thread(contactId)).map((m) => m.author)).toEqual([
+      "auto",
+      "auto",
+      "parent",
+      "ai",
+    ]);
     expect(app.openai.requests.filter((r) => r.input.at(-1)?.type === "message")).toHaveLength(1);
   });
 
@@ -590,13 +810,24 @@ describe("Messages", () => {
     const app = await start({ prepare: ({ messages }) => messages.planSend("still_in_flight") });
     await app.put("/api/reply-mode", { mode: "auto" });
     const contactId = await app.addLead(PARENT);
-    await app.waitForThread(contactId, "send in doubt", (t) => messagesOf(t)[0]?.delivery === "in_doubt");
+    await app.waitForThread(
+      contactId,
+      "send in doubt",
+      (t) => messagesOf(t)[0]?.delivery === "in_doubt",
+    );
     await settle(500);
-    await until("imsg to be back", async () => (await app.get("/api/state")).body.health.messagesRead === "ok");
+    await until(
+      "imsg to be back",
+      async () => (await app.get("/api/state")).body.health.messagesRead === "ok",
+    );
 
     app.advanceClock(11 * 60);
     app.messages.operatorTypes(PARENT, greeting("en")[0]!);
-    const thread = await app.waitForThread(contactId, "Alex holds the thread", (t) => t.contact.heldByOperator);
+    const thread = await app.waitForThread(
+      contactId,
+      "Alex holds the thread",
+      (t) => t.contact.heldByOperator,
+    );
     expect(messagesOf(thread).map((m) => [m.author, m.delivery])).toEqual([
       ["auto", "in_doubt"],
       ["operator", null],
@@ -636,7 +867,11 @@ describe("Messages", () => {
     });
 
     const contactId = await app.addLead(PARENT);
-    const thread = await app.waitForThread(contactId, "first message not sent", (t) => messagesOf(t)[0]?.delivery === "not_sent");
+    const thread = await app.waitForThread(
+      contactId,
+      "first message not sent",
+      (t) => messagesOf(t)[0]?.delivery === "not_sent",
+    );
     expect(thread.contact.phone).toBe(PARENT);
   });
 });
@@ -654,7 +889,9 @@ describe("blue or green", () => {
     await settle();
 
     expect(messagesOf(thread).map((m) => m.route)).toEqual(["imessage", "imessage"]);
-    expect(app.messages.sendsTo(PARENT)).toEqual(greeting("en").map((text) => ({ service: "iMessage", text })));
+    expect(app.messages.sendsTo(PARENT)).toEqual(
+      greeting("en").map((text) => ({ service: "iMessage", text })),
+    );
   });
 
   test("a lead from an Android user agent goes green at once, while an iOS lead still goes blue", async () => {
@@ -662,7 +899,8 @@ describe("blue or green", () => {
     const androidLead = await app.post("/api/leads", {
       phone: PARENT,
       attribution: {
-        userAgent: "Mozilla/5.0 (Linux; Android 16; CPH2551 Build/BP2A.250605.015) AppleWebKit/537.36 Mobile Safari/537.36",
+        userAgent:
+          "Mozilla/5.0 (Linux; Android 16; CPH2551 Build/BP2A.250605.015) AppleWebKit/537.36 Mobile Safari/537.36",
       },
     });
     expect(androidLead.status).toBe(200);
@@ -673,12 +911,15 @@ describe("blue or green", () => {
       (t) => messagesOf(t).length === 2 && messagesOf(t).every((m: any) => m.delivery === "sent"),
     );
     expect(messagesOf(androidThread).map((m) => m.route)).toEqual(["sms", "sms"]);
-    expect(app.messages.sendsTo(PARENT)).toEqual(greeting("en").map((text) => ({ service: "SMS", text })));
+    expect(app.messages.sendsTo(PARENT)).toEqual(
+      greeting("en").map((text) => ({ service: "SMS", text })),
+    );
 
     const iosLead = await app.post("/api/leads", {
       phone: STRANGER,
       attribution: {
-        userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1",
+        userAgent:
+          "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1",
       },
     });
     expect(iosLead.status).toBe(200);
@@ -689,7 +930,9 @@ describe("blue or green", () => {
       (t) => messagesOf(t).length === 2 && messagesOf(t).every((m: any) => m.delivery === "sent"),
     );
     expect(messagesOf(iosThread).map((m) => m.route)).toEqual(["imessage", "imessage"]);
-    expect(app.messages.sendsTo(STRANGER)).toEqual(greeting("en").map((text) => ({ service: "iMessage", text })));
+    expect(app.messages.sendsTo(STRANGER)).toEqual(
+      greeting("en").map((text) => ({ service: "iMessage", text })),
+    );
   });
 
   test("a parent without iMessage gets blue, then after a minute exactly one green, and their next text goes green at once", async () => {
@@ -716,7 +959,11 @@ describe("blue or green", () => {
     app.messages.parentTexts(PARENT, "When can we start?");
     await app.waitForThread(contactId, "parent text stored", (t) => messagesOf(t).length === 3);
     app.advanceClock(6);
-    const thread = await app.waitForThread(contactId, "AI text sent", (t) => messagesOf(t)[3]?.delivery === "sent");
+    const thread = await app.waitForThread(
+      contactId,
+      "AI text sent",
+      (t) => messagesOf(t)[3]?.delivery === "sent",
+    );
     await settle();
 
     const [firstPart, secondPart] = greeting("en");
@@ -767,12 +1014,20 @@ describe("blue or green", () => {
     await app.waitForTexts(PARENT, 3);
     await settle(3_000);
     app.advanceClock(61);
-    const thread = await app.waitForThread(contactId, "AI text sent", (t) => messagesOf(t)[3]?.delivery === "sent");
+    const thread = await app.waitForThread(
+      contactId,
+      "AI text sent",
+      (t) => messagesOf(t)[3]?.delivery === "sent",
+    );
     app.advanceClock(61);
     await settle();
 
     expect(messagesOf(thread)[3].route).toBe("imessage");
-    expect(app.messages.sendsTo(PARENT).map((s) => s.service)).toEqual(["iMessage", "iMessage", "iMessage"]);
+    expect(app.messages.sendsTo(PARENT).map((s) => s.service)).toEqual([
+      "iMessage",
+      "iMessage",
+      "iMessage",
+    ]);
   });
 
   test("Alex taking over during the minute stops the green copy, and the text is in doubt", async () => {
@@ -782,7 +1037,11 @@ describe("blue or green", () => {
     await app.post(`/api/contacts/${contactId}/take-over`);
 
     app.advanceClock(61);
-    const thread = await app.waitForThread(contactId, "send in doubt", (t) => messagesOf(t)[0]?.delivery === "in_doubt");
+    const thread = await app.waitForThread(
+      contactId,
+      "send in doubt",
+      (t) => messagesOf(t)[0]?.delivery === "in_doubt",
+    );
     await settle();
 
     expect(failureOf(greeting("en")[0]!)).toBe("not_delivered");
@@ -796,7 +1055,11 @@ describe("blue or green", () => {
     await app.waitForTexts(PARENT, 1);
 
     await app.restart();
-    await app.waitForThread(contactId, "send in doubt", (t) => messagesOf(t)[0]?.delivery === "in_doubt");
+    await app.waitForThread(
+      contactId,
+      "send in doubt",
+      (t) => messagesOf(t)[0]?.delivery === "in_doubt",
+    );
     app.advanceClock(61);
     await settle();
 
@@ -818,7 +1081,11 @@ describe("blue or green", () => {
     await app.waitForTexts(PARENT, 2);
 
     await app.restart();
-    const thread = await app.waitForThread(contactId, "send in doubt", (t) => messagesOf(t)[0]?.delivery === "in_doubt");
+    const thread = await app.waitForThread(
+      contactId,
+      "send in doubt",
+      (t) => messagesOf(t)[0]?.delivery === "in_doubt",
+    );
     app.advanceClock(61);
     await settle();
 
@@ -836,8 +1103,12 @@ describe("the phone app's API", () => {
 
     const closed = await app.put(`/api/contacts/${first}/closed`, { closed: true });
     expect(closed.body.contact.closed).toBe(true);
-    expect((await app.get("/api/conversations")).body.conversations.map((c: any) => c.id)).toEqual([second]);
-    expect((await app.get("/api/contacts")).body.contacts.map((c: any) => [c.id, c.displayName])).toEqual([
+    expect((await app.get("/api/conversations")).body.conversations.map((c: any) => c.id)).toEqual([
+      second,
+    ]);
+    expect(
+      (await app.get("/api/contacts")).body.contacts.map((c: any) => [c.id, c.displayName]),
+    ).toEqual([
       [first, "(469) 555-0134"],
       [second, "(469) 555-0199"],
     ]);
@@ -849,9 +1120,15 @@ describe("the phone app's API", () => {
     const following = await app.put(`/api/contacts/${first}/reply-mode`, { mode: null });
     expect(following.body.contact.replyModeOverride).toBe(null);
 
-    expect(await app.get("/api/contacts/999")).toEqual({ status: 404, body: { error: "not_found" } });
+    expect(await app.get("/api/contacts/999")).toEqual({
+      status: 404,
+      body: { error: "not_found" },
+    });
     expect((await app.post("/api/contacts/999/take-over")).status).toBe(404);
-    expect(await app.put("/api/reply-mode", { mode: "sometimes" })).toEqual({ status: 400, body: { error: "bad_request" } });
+    expect(await app.put("/api/reply-mode", { mode: "sometimes" })).toEqual({
+      status: 400,
+      body: { error: "bad_request" },
+    });
     expect((await app.put(`/api/contacts/${first}/closed`, { closed: "yes" })).status).toBe(400);
     expect((await app.get("/api/nothing-here")).status).toBe(404);
 
@@ -867,7 +1144,9 @@ describe("the phone app's API", () => {
     });
     const bareButton = await app.fetch(`/api/contacts/${second}/take-over`, { method: "POST" });
     expect([formPost.status, crossSite.status, bareButton.status]).toEqual([403, 403, 403]);
-    expect((await app.get("/api/contacts")).body.contacts.map((c: any) => [c.id, c.heldByOperator])).toEqual([
+    expect(
+      (await app.get("/api/contacts")).body.contacts.map((c: any) => [c.id, c.heldByOperator]),
+    ).toEqual([
       [first, true],
       [second, false],
     ]);
@@ -911,11 +1190,17 @@ describe("Meta Conversions API", () => {
         clientIp: "198.51.100.7",
         userAgent: "Mozilla/5.0 UnitTest",
       };
-      const leadReply = await app.post("/api/leads", { phone: PARENT, language: "en", attribution });
+      const leadReply = await app.post("/api/leads", {
+        phone: PARENT,
+        language: "en",
+        attribution,
+      });
       expect(leadReply.status).toBe(200);
       const contactId = leadReply.body.contactId as number;
       await app.waitForTexts(PARENT, 2);
-      await app.waitForThread(contactId, "meta lead event recorded", (t) => eventsOf(t).includes("meta_event_sent"));
+      await app.waitForThread(contactId, "meta lead event recorded", (t) =>
+        eventsOf(t).includes("meta_event_sent"),
+      );
 
       expect(received).toHaveLength(1);
       expect(received[0]!.path).toBe("/123456789/events");
@@ -935,9 +1220,34 @@ describe("Meta Conversions API", () => {
       });
 
       app.openai.planTurn([
-        { call: "update_contact", args: { parentName: "Sarah Kim", childName: "Leo", childGrade: null, homeAddress: null, notes: null } },
-        { call: "create_calendar_event", args: { title: "Free lesson: Leo", start: "2026-11-24T16:00:00-06:00", end: "2026-11-24T17:00:00-06:00", notes: null } },
-        { call: "create_calendar_event", args: { title: "Free lesson: Leo (backup)", start: "2026-11-25T16:00:00-06:00", end: "2026-11-25T17:00:00-06:00", notes: null } },
+        {
+          call: "update_contact",
+          args: {
+            parentName: "Sarah Kim",
+            childName: "Leo",
+            childGrade: null,
+            homeAddress: null,
+            notes: null,
+          },
+        },
+        {
+          call: "create_calendar_event",
+          args: {
+            title: "Free lesson: Leo",
+            start: "2026-11-24T16:00:00-06:00",
+            end: "2026-11-24T17:00:00-06:00",
+            notes: null,
+          },
+        },
+        {
+          call: "create_calendar_event",
+          args: {
+            title: "Free lesson: Leo (backup)",
+            start: "2026-11-25T16:00:00-06:00",
+            end: "2026-11-25T17:00:00-06:00",
+            notes: null,
+          },
+        },
         { call: "send_message", args: { text: "Booked!" } },
       ]);
       app.messages.parentTexts(PARENT, "Tuesday at 4 works");
@@ -991,7 +1301,9 @@ describe("Meta Conversions API", () => {
       expect(purchaseEvent.action_source).toBe("website");
       expect(purchaseEvent.event_source_url).toBe(attribution.landingUrl);
       expect(purchaseEvent.custom_data).toEqual({ value: 50, currency: "USD" });
-      expect(purchaseEvent.user_data.em).toEqual([createHash("sha256").update("sarah@example.com").digest("hex")]);
+      expect(purchaseEvent.user_data.em).toEqual([
+        createHash("sha256").update("sarah@example.com").digest("hex"),
+      ]);
       expect(purchaseEvent.user_data.fbp).toBe(attribution.fbp);
       expect(purchaseEvent.user_data.fbc).toBe(attribution.fbc);
     } finally {
@@ -1015,10 +1327,15 @@ describe("follow-ups and next-day nudges", () => {
     await app.waitForThread(contactId, "question recorded", (t) => messagesOf(t).length === 3);
     app.advanceClock(6);
     await app.waitForTexts(PARENT, 3);
-    await app.waitForThread(contactId, "first follow-up scheduled", (t) => eventsOf(t).includes("follow_up_scheduled"));
+    await app.waitForThread(contactId, "first follow-up scheduled", (t) =>
+      eventsOf(t).includes("follow_up_scheduled"),
+    );
 
     app.openai.planTurn([
-      { call: "schedule_follow_up", args: { reason: "answered follow-up question, grade unknown: ask grade" } },
+      {
+        call: "schedule_follow_up",
+        args: { reason: "answered follow-up question, grade unknown: ask grade" },
+      },
     ]);
     app.messages.parentTexts(PARENT, "ok");
     await app.waitForThread(contactId, "flat ok recorded", (t) => messagesOf(t).length === 5);
@@ -1033,7 +1350,9 @@ describe("follow-ups and next-day nudges", () => {
     app.openai.planTurn([
       {
         call: "send_message",
-        args: { text: "I want to make sure this would be a good fit. What grade is your child in?" },
+        args: {
+          text: "I want to make sure this would be a good fit. What grade is your child in?",
+        },
       },
       { call: "schedule_follow_up", args: { reason: "should be refused" } },
     ]);
@@ -1049,10 +1368,14 @@ describe("follow-ups and next-day nudges", () => {
         ? true
         : null,
     );
-    const followUpPrompt = app.openai.requests.at(-1)?.input.find(
-      (item) => item.role === "system" && item.content?.[0]?.text.includes("2.5 minutes passed"),
+    const followUpPrompt = app.openai.requests
+      .at(-1)
+      ?.input.find(
+        (item) => item.role === "system" && item.content?.[0]?.text.includes("2.5 minutes passed"),
+      );
+    expect(followUpPrompt?.content?.[0]?.text).toContain(
+      "answered follow-up question, grade unknown: ask grade",
     );
-    expect(followUpPrompt?.content?.[0]?.text).toContain("answered follow-up question, grade unknown: ask grade");
 
     const otherId = await app.addLead(STRANGER);
     await app.waitForTexts(STRANGER, 2);
@@ -1061,10 +1384,16 @@ describe("follow-ups and next-day nudges", () => {
       { call: "schedule_follow_up", args: { reason: "answered length" } },
     ]);
     app.messages.parentTexts(STRANGER, "How long is it?");
-    await app.waitForThread(otherId, "stranger question recorded", (t) => messagesOf(t).length === 3);
+    await app.waitForThread(
+      otherId,
+      "stranger question recorded",
+      (t) => messagesOf(t).length === 3,
+    );
     app.advanceClock(6);
     await app.waitForTexts(STRANGER, 3);
-    await app.waitForThread(otherId, "stranger follow-up scheduled", (t) => eventsOf(t).includes("follow_up_scheduled"));
+    await app.waitForThread(otherId, "stranger follow-up scheduled", (t) =>
+      eventsOf(t).includes("follow_up_scheduled"),
+    );
 
     await app.post(`/api/contacts/${otherId}/take-over`);
     app.advanceClock(200);
@@ -1074,9 +1403,15 @@ describe("follow-ups and next-day nudges", () => {
   });
 
   test("an unanswered lead gets one next-day nudge in the opposite local time window, while a replied lead never gets nudged", async () => {
-    expect(nextDayNudgeIso("2026-12-04T20:00:00Z", "America/Chicago")).toBe("2026-12-05T16:30:00.000Z");
-    expect(nextDayNudgeIso("2026-12-04T16:00:00Z", "America/Chicago")).toBe("2026-12-05T23:00:00.000Z");
-    expect(nextDayNudgeIso("2026-12-05T20:00:00Z", "America/Chicago")).toBe("2026-12-06T18:30:00.000Z");
+    expect(nextDayNudgeIso("2026-12-04T20:00:00Z", "America/Chicago")).toBe(
+      "2026-12-05T16:30:00.000Z",
+    );
+    expect(nextDayNudgeIso("2026-12-04T16:00:00Z", "America/Chicago")).toBe(
+      "2026-12-05T23:00:00.000Z",
+    );
+    expect(nextDayNudgeIso("2026-12-05T20:00:00Z", "America/Chicago")).toBe(
+      "2026-12-06T18:30:00.000Z",
+    );
 
     const app = await start();
     await app.put("/api/reply-mode", { mode: "auto" });
@@ -1091,17 +1426,28 @@ describe("follow-ups and next-day nudges", () => {
       (t) => messagesOf(t).length === 2 && messagesOf(t).every((m: any) => m.delivery === "sent"),
     );
 
-    app.openai.planTurn([{ call: "send_message", args: { text: "네, 목요일 오후 5시 어떠세요?" } }]);
+    app.openai.planTurn([
+      { call: "send_message", args: { text: "네, 목요일 오후 5시 어떠세요?" } },
+    ]);
     app.messages.parentTexts(STRANGER, "네 시간 잡아볼게요");
-    await app.waitForThread(repliedId, "replied parent stored", (t) => messagesOf(t).length === koCount + 1);
+    await app.waitForThread(
+      repliedId,
+      "replied parent stored",
+      (t) => messagesOf(t).length === koCount + 1,
+    );
     app.advanceClock(6);
     await app.waitForTexts(STRANGER, koCount + 1);
 
     const dueRow = db()
-      .query<{ nudge_due_at: string | null }, [number]>("SELECT nudge_due_at FROM contacts WHERE id = ?")
+      .query<{ nudge_due_at: string | null }, [number]>(
+        "SELECT nudge_due_at FROM contacts WHERE id = ?",
+      )
       .get(silentId);
     expect(dueRow?.nudge_due_at).not.toBeNull();
-    const waitSeconds = Math.max(1, Math.ceil((Date.parse(dueRow!.nudge_due_at!) - Date.now()) / 1000) + 5);
+    const waitSeconds = Math.max(
+      1,
+      Math.ceil((Date.parse(dueRow!.nudge_due_at!) - Date.now()) / 1000) + 5,
+    );
     app.advanceClock(waitSeconds);
 
     const silentTexts = await app.waitForTexts(PARENT, 3);

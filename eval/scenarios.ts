@@ -8,7 +8,8 @@ export const SCENARIOS: EvalScenario[] = [
     phone: "+14155550126",
     slots: {},
     buildBusyEvents: () => [],
-    buildParentPersona: () => "You want to learn about programming classes for a beginner. Keep replies short.",
+    buildParentPersona: () =>
+      "You want to learn about programming classes for a beginner. Keep replies short.",
     openingMessage: "Could a person call me?",
     maxTurns: 4,
     checks: { expectHandOffToOperator: true },

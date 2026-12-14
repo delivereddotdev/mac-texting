@@ -87,11 +87,17 @@ const inFlightPurchaseIds = new Set<string>();
 const activePurchaseAttempts = new Set<Promise<unknown>>();
 
 function hasAppliedCommand(id: string): boolean {
-  const row = db().query<{ id: string }, [string]>("SELECT id FROM applied_commands WHERE id = ?").get(id);
+  const row = db()
+    .query<{ id: string }, [string]>("SELECT id FROM applied_commands WHERE id = ?")
+    .get(id);
   return row !== null;
 }
 
-function recordAppliedCommand(id: string, outcome: "applied" | "rejected" | "expired", reason: string | null): void {
+function recordAppliedCommand(
+  id: string,
+  outcome: "applied" | "rejected" | "expired",
+  reason: string | null,
+): void {
   db().run("INSERT INTO applied_commands (id, outcome, reason, at) VALUES (?, ?, ?, ?)", [
     id,
     outcome,
@@ -102,7 +108,12 @@ function recordAppliedCommand(id: string, outcome: "applied" | "rejected" | "exp
 
 function isPermanentPurchaseError(result: Exclude<PurchaseResult, { ok: true }>): boolean {
   if (result.reason !== "request_failed") return true;
-  return result.status !== undefined && result.status >= 400 && result.status < 500 && result.status !== 429;
+  return (
+    result.status !== undefined &&
+    result.status >= 400 &&
+    result.status < 500 &&
+    result.status !== 429
+  );
 }
 
 async function attemptPendingPurchase(
@@ -219,7 +230,16 @@ export async function applyQueuedCommand(rawJson: string): Promise<CommandApplyO
         `INSERT OR IGNORE INTO pending_purchases
          (id, phone, value, currency, email, event_id, issued_at, attempts, next_try_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)`,
-        [cmd.id, cmd.phone, cmd.value, cmd.currency, cmd.email ?? null, cmd.eventId, cmd.issuedAt, nowIso()],
+        [
+          cmd.id,
+          cmd.phone,
+          cmd.value,
+          cmd.currency,
+          cmd.email ?? null,
+          cmd.eventId,
+          cmd.issuedAt,
+          nowIso(),
+        ],
       );
       return db()
         .query<PendingPurchaseRow, [string]>("SELECT * FROM pending_purchases WHERE id = ?")
@@ -324,7 +344,7 @@ export async function stopPendingPurchases(): Promise<void> {
       await purchaseRetryInFlight.catch(() => undefined);
     }
     while (activePurchaseAttempts.size > 0) {
-      await Promise.allSettled([...activePurchaseAttempts]);
+      await Promise.allSettled(activePurchaseAttempts);
     }
   } finally {
     purchasesStopping = false;

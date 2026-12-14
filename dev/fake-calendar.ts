@@ -16,21 +16,35 @@ type StoredEvent = {
   notes: string;
 };
 
-type State = { access: Access; calendars: FakeCalendarRef[]; events: StoredEvent[]; nextId: number; delayMs: number };
+type State = {
+  access: Access;
+  calendars: FakeCalendarRef[];
+  events: StoredEvent[];
+  nextId: number;
+  delayMs: number;
+};
 
 export const LESSON_CALENDAR: FakeCalendarRef = { name: "Lessons", source: "iCloud" };
 const OUR_EVENT_MARKER = "mac-texting://lesson";
 
 const isLessonCalendar = (calendar: FakeCalendarRef) =>
   calendar.name === LESSON_CALENDAR.name && calendar.source === LESSON_CALENDAR.source;
-const isOurs = (event: StoredEvent) => isLessonCalendar(event.calendar) && event.url === OUR_EVENT_MARKER;
+const isOurs = (event: StoredEvent) =>
+  isLessonCalendar(event.calendar) && event.url === OUR_EVENT_MARKER;
 
 export class FakeCalendar {
   readonly file: string;
 
   constructor(file: string) {
     this.file = file;
-    if (!existsSync(file)) this.write({ access: "full_access", calendars: [LESSON_CALENDAR, { name: "Home", source: "iCloud" }], events: [], nextId: 1, delayMs: 0 });
+    if (!existsSync(file))
+      this.write({
+        access: "full_access",
+        calendars: [LESSON_CALENDAR, { name: "Home", source: "iCloud" }],
+        events: [],
+        nextId: 1,
+        delayMs: 0,
+      });
   }
 
   read(): State {
@@ -53,7 +67,10 @@ export class FakeCalendar {
     this.write({ ...this.read(), delayMs });
   }
 
-  addBusy(calendar: FakeCalendarRef, event: { start: string; end: string; title: string; notes: string }): string {
+  addBusy(
+    calendar: FakeCalendarRef,
+    event: { start: string; end: string; title: string; notes: string },
+  ): string {
     return this.add({ ...event, calendar, url: null });
   }
 
@@ -64,7 +81,11 @@ export class FakeCalendar {
   private add(event: Omit<StoredEvent, "id" | "allDay">): string {
     const state = this.read();
     const id = `EV-${state.nextId}`;
-    this.write({ ...state, nextId: state.nextId + 1, events: [...state.events, { id, allDay: false, ...event }] });
+    this.write({
+      ...state,
+      nextId: state.nextId + 1,
+      events: [...state.events, { id, allDay: false, ...event }],
+    });
     return id;
   }
 
@@ -108,7 +129,8 @@ function shape(event: StoredEvent) {
 
 function isoField(body: Record<string, unknown>, key: string): string {
   const value = body[key];
-  if (typeof value !== "string" || Number.isNaN(Date.parse(value))) throw new Failure(`bad_input:${key}`);
+  if (typeof value !== "string" || Number.isNaN(Date.parse(value)))
+    throw new Failure(`bad_input:${key}`);
   return new Date(value).toISOString().replace(/\.\d{3}Z$/, "Z");
 }
 
@@ -137,7 +159,14 @@ function answer(calendar: FakeCalendar, body: Record<string, unknown>): Record<s
       return { granted: true, access: "full_access" };
     case "calendars":
       allowed();
-      return { calendars: state.calendars.map(({ name, source }) => ({ name, source, sourceType: "calDAV", writable: true })) };
+      return {
+        calendars: state.calendars.map(({ name, source }) => ({
+          name,
+          source,
+          sourceType: "calDAV",
+          writable: true,
+        })),
+      };
     case "list": {
       allowed();
       const from = isoField(body, "from");
@@ -176,7 +205,10 @@ function answer(calendar: FakeCalendar, body: Record<string, unknown>): Record<s
         ...(body.end === undefined ? {} : { end: isoField(body, "end") }),
         ...(typeof body.notes === "string" ? { notes: body.notes } : {}),
       };
-      calendar.write({ ...state, events: state.events.map((e) => (e.id === event.id ? changed : e)) });
+      calendar.write({
+        ...state,
+        events: state.events.map((e) => (e.id === event.id ? changed : e)),
+      });
       return { event: shape(changed) };
     }
     case "delete": {

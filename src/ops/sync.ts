@@ -159,7 +159,10 @@ function currentStatusSnapshot() {
   };
 }
 
-function statusFingerprint(status: { replyMode: ReplyMode; health: Record<string, unknown> }): string {
+function statusFingerprint(status: {
+  replyMode: ReplyMode;
+  health: Record<string, unknown>;
+}): string {
   return JSON.stringify({ replyMode: status.replyMode, health: status.health });
 }
 
@@ -213,7 +216,9 @@ function buildBatch(rows: OutboxRow[], maxSeq: number) {
       heldByOperator: row.held_by_operator === 1,
       closed: row.closed_at !== null,
       aiFields: parseFields(row.fields),
-      ...(row.has_calendar_event === 1 ? { lessonAt: row.lesson_at, lessonSynced: true } : { lessonSynced: false }),
+      ...(row.has_calendar_event === 1
+        ? { lessonAt: row.lesson_at, lessonSynced: true }
+        : { lessonSynced: false }),
       lastActivityAt: row.last_activity_at,
     }));
 
@@ -303,7 +308,9 @@ export async function flushOpsSync(options?: { readonly force?: boolean }): Prom
 
   seedOpsOutboxIfNeeded();
   let rows = db()
-    .query<OutboxRow, [number]>("SELECT seq, entity, entity_id FROM sync_outbox ORDER BY seq ASC LIMIT ?")
+    .query<OutboxRow, [number]>(
+      "SELECT seq, entity, entity_id FROM sync_outbox ORDER BY seq ASC LIMIT ?",
+    )
     .all(BATCH_LIMIT);
 
   if (rows.length === 0) {
@@ -313,7 +320,9 @@ export async function flushOpsSync(options?: { readonly force?: boolean }): Prom
     if (key === lastStatusKey && !heartbeatDue) return true;
     db().run("INSERT INTO sync_outbox (entity, entity_id) VALUES ('status', 'mini')");
     rows = db()
-      .query<OutboxRow, [number]>("SELECT seq, entity, entity_id FROM sync_outbox ORDER BY seq ASC LIMIT ?")
+      .query<OutboxRow, [number]>(
+        "SELECT seq, entity, entity_id FROM sync_outbox ORDER BY seq ASC LIMIT ?",
+      )
       .all(BATCH_LIMIT);
     if (rows.length === 0) return true;
   }

@@ -4,7 +4,14 @@ import { Avatar } from "./lists.tsx";
 import { back, type Tab } from "./router.tsx";
 import { markSeen } from "./seen.ts";
 import { clockTime, dayLabel, sameDay } from "./time.ts";
-import { AUTHOR_NAMES, DELIVERY_WORDS, GREEN_ROUTE_WORDS, REPLY_MODES, modeName, readablePhone } from "./words.ts";
+import {
+  AUTHOR_NAMES,
+  DELIVERY_WORDS,
+  GREEN_ROUTE_WORDS,
+  REPLY_MODES,
+  modeName,
+  readablePhone,
+} from "./words.ts";
 
 type Message = Extract<TimelineItem, { kind: "message" }>;
 type Block =
@@ -22,7 +29,8 @@ function toBlocks(timeline: TimelineItem[]): Block[] {
     previousAt = item.at;
     const last = blocks.at(-1);
     if (item.kind === "event") blocks.push({ kind: "event", key: `e${item.id}`, item });
-    else if (last?.kind === "group" && last.messages[0]!.author === item.author) last.messages.push(item);
+    else if (last?.kind === "group" && last.messages[0]!.author === item.author)
+      last.messages.push(item);
     else blocks.push({ kind: "group", key: `m${item.id}`, messages: [item] });
   }
   return blocks;
@@ -40,7 +48,10 @@ function Attachment() {
 }
 
 function DeliveryLine({ message }: { message: Message }) {
-  const trouble = message.delivery === null || message.delivery === "sent" ? null : DELIVERY_WORDS[message.delivery];
+  const trouble =
+    message.delivery === null || message.delivery === "sent"
+      ? null
+      : DELIVERY_WORDS[message.delivery];
   const green = message.route === "sms";
   if (trouble === null && !green) return null;
   return (
@@ -77,7 +88,12 @@ function Timeline({ timeline }: { timeline: TimelineItem[] }) {
   return (
     <div className="timeline">
       {toBlocks(timeline).map((block) => {
-        if (block.kind === "day") return <div key={block.key} className="day">{dayLabel(block.at)}</div>;
+        if (block.kind === "day")
+          return (
+            <div key={block.key} className="day">
+              {dayLabel(block.at)}
+            </div>
+          );
         if (block.kind === "event") {
           return (
             <p key={block.key} className="event">
@@ -119,11 +135,18 @@ function ControlBar({ thread, change }: { thread: Thread; change: Change }) {
     : `Replies: ${modeName(contact.effectiveReplyMode)}${contact.replyModeOverride ? " (this thread)" : ""}`;
   return (
     <footer className="controlbar">
-      <span className="controlbar-text">{failed ? "Couldn't reach the Mac Mini. Try again." : status}</span>
+      <span className="controlbar-text">
+        {failed ? "Couldn't reach the Mac Mini. Try again." : status}
+      </span>
       <button
         className={contact.heldByOperator ? "pill filled" : "pill"}
         disabled={busy}
-        onClick={() => run("POST", `/api/contacts/${contact.id}/${contact.heldByOperator ? "hand-back" : "take-over"}`)}
+        onClick={() =>
+          run(
+            "POST",
+            `/api/contacts/${contact.id}/${contact.heldByOperator ? "hand-back" : "take-over"}`,
+          )
+        }
       >
         {contact.heldByOperator ? "Hand back" : "Take over"}
       </button>
@@ -141,19 +164,32 @@ function Section({ title, children, note }: { title: string; children: ReactNode
   );
 }
 
-function InfoSheet(props: { thread: Thread; state: State | undefined; change: Change; close: () => void }) {
+function InfoSheet(props: {
+  thread: Thread;
+  state: State | undefined;
+  change: Change;
+  close: () => void;
+}) {
   const { thread, state, change, close } = props;
   const { busy, failed, run } = useAction(change);
   const contact = thread.contact;
   const fields = state?.contactFields ?? [];
   const choices: { value: ReplyMode | null; name: string }[] = [
-    { value: null, name: state ? `Same as everyone (${modeName(state.replyMode)})` : "Same as everyone" },
+    {
+      value: null,
+      name: state ? `Same as everyone (${modeName(state.replyMode)})` : "Same as everyone",
+    },
     ...REPLY_MODES.map((entry) => ({ value: entry.mode, name: entry.name })),
   ];
 
   return (
     <div className="sheet-backdrop" onClick={close}>
-      <div className="sheet" role="dialog" aria-label="Contact details" onClick={(event) => event.stopPropagation()}>
+      <div
+        className="sheet"
+        role="dialog"
+        aria-label="Contact details"
+        onClick={(event) => event.stopPropagation()}
+      >
         <div className="sheet-head">
           <span />
           <strong>Details</strong>
@@ -179,7 +215,10 @@ function InfoSheet(props: { thread: Thread; state: State | undefined; change: Ch
             ))}
           </Section>
 
-          <Section title="Replies in this thread" note={failed ? "Couldn't reach the Mac Mini. Try again." : undefined}>
+          <Section
+            title="Replies in this thread"
+            note={failed ? "Couldn't reach the Mac Mini. Try again." : undefined}
+          >
             {choices.map((choice) => {
               const on = contact.replyModeOverride === choice.value;
               return (
@@ -189,7 +228,10 @@ function InfoSheet(props: { thread: Thread; state: State | undefined; change: Ch
                   role="radio"
                   aria-checked={on}
                   disabled={busy}
-                  onClick={() => !on && run("PUT", `/api/contacts/${contact.id}/reply-mode`, { mode: choice.value })}
+                  onClick={() =>
+                    !on &&
+                    run("PUT", `/api/contacts/${contact.id}/reply-mode`, { mode: choice.value })
+                  }
                 >
                   <span>{choice.name}</span>
                   {on && (
@@ -204,12 +246,18 @@ function InfoSheet(props: { thread: Thread; state: State | undefined; change: Ch
 
           <Section
             title="Deal"
-            note={contact.closed ? "Closed threads only show under Contacts." : "Open threads show on Home."}
+            note={
+              contact.closed
+                ? "Closed threads only show under Contacts."
+                : "Open threads show on Home."
+            }
           >
             <button
               className={contact.closed ? "choice action" : "choice action danger"}
               disabled={busy}
-              onClick={() => run("PUT", `/api/contacts/${contact.id}/closed`, { closed: !contact.closed })}
+              onClick={() =>
+                run("PUT", `/api/contacts/${contact.id}/closed`, { closed: !contact.closed })
+              }
             >
               {contact.closed ? "Reopen" : "Mark as closed"}
             </button>
@@ -245,7 +293,15 @@ function useStickToBottom(count: number) {
   }, [count]);
 }
 
-export function ThreadScreen({ id, from, state }: { id: number; from: Tab; state: State | undefined }) {
+export function ThreadScreen({
+  id,
+  from,
+  state,
+}: {
+  id: number;
+  from: Tab;
+  state: State | undefined;
+}) {
   const thread = useResource<Thread>(`/api/contacts/${id}`);
   const [info, setInfo] = useState(false);
   const data = thread.data;
@@ -260,7 +316,9 @@ export function ThreadScreen({ id, from, state }: { id: number; from: Tab; state
     ? ""
     : [
         contact.closed ? "Closed" : null,
-        contact.heldByOperator ? "You're holding" : `Replies: ${modeName(contact.effectiveReplyMode)}`,
+        contact.heldByOperator
+          ? "You're holding"
+          : `Replies: ${modeName(contact.effectiveReplyMode)}`,
       ]
         .filter(Boolean)
         .join(" · ");
@@ -282,11 +340,20 @@ export function ThreadScreen({ id, from, state }: { id: number; from: Tab; state
           Details
         </button>
       </header>
-      {thread.failing && <p className="offline">Can't reach the Mac Mini. Showing what loaded last.</p>}
+      {thread.failing && (
+        <p className="offline">Can't reach the Mac Mini. Showing what loaded last.</p>
+      )}
       {thread.missing && !data && <p className="empty">This contact doesn't exist.</p>}
       {data && <Timeline timeline={data.timeline} />}
       {data && <ControlBar thread={data} change={thread.change} />}
-      {data && info && <InfoSheet thread={data} state={state} change={thread.change} close={() => setInfo(false)} />}
+      {data && info && (
+        <InfoSheet
+          thread={data}
+          state={state}
+          change={thread.change}
+          close={() => setInfo(false)}
+        />
+      )}
     </main>
   );
 }

@@ -1,5 +1,12 @@
 #!/usr/bin/env bun
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  writeFileSync,
+} from "node:fs";
 import { basename, join, resolve } from "node:path";
 import type { EvalRunReport, HumanReview } from "./types.ts";
 
@@ -94,7 +101,12 @@ function summarizeRun(entry: RunEntry) {
   };
 }
 
-function saveReview(entry: RunEntry, scenarioId: string, verdict: "pass" | "fail" | null, comment: string): HumanReview {
+function saveReview(
+  entry: RunEntry,
+  scenarioId: string,
+  verdict: "pass" | "fail" | null,
+  comment: string,
+): HumanReview {
   const current = JSON.parse(readFileSync(entry.fullPath, "utf8")) as EvalRunReport;
   if (!current.reviews || typeof current.reviews !== "object") current.reviews = {};
   const review: HumanReview = {
@@ -1183,7 +1195,10 @@ async function main(): Promise<void> {
         const entries = loadRuns(explicitFile);
         const runs = [...entries.values()].map(summarizeRun);
         return Response.json({
-          defaultFile: defaultFileName && entries.has(defaultFileName) ? defaultFileName : (runs[0]?.fileName ?? null),
+          defaultFile:
+            defaultFileName && entries.has(defaultFileName)
+              ? defaultFileName
+              : (runs[0]?.fileName ?? null),
           runs,
         });
       }
@@ -1205,7 +1220,9 @@ async function main(): Promise<void> {
           return Response.json({ error: "bad_request" }, { status: 400 });
         }
         const verdict =
-          body.verdict === "pass" || body.verdict === "fail" || body.verdict === null ? body.verdict : undefined;
+          body.verdict === "pass" || body.verdict === "fail" || body.verdict === null
+            ? body.verdict
+            : undefined;
         if (verdict === undefined) {
           return Response.json({ error: "bad_verdict" }, { status: 400 });
         }

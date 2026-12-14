@@ -45,7 +45,9 @@ function pad2(value: number): string {
 
 export function chicagoDateTime(now: Date, daysOffset: number, hour: number, minute = 0): string {
   const base = chicagoParts(now);
-  const targetDayUtc = new Date(Date.UTC(base.year, base.month - 1, base.day + daysOffset, 12, 0, 0));
+  const targetDayUtc = new Date(
+    Date.UTC(base.year, base.month - 1, base.day + daysOffset, 12, 0, 0),
+  );
   const year = targetDayUtc.getUTCFullYear();
   const month = targetDayUtc.getUTCMonth() + 1;
   const day = targetDayUtc.getUTCDate();

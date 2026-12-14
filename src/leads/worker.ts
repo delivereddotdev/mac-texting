@@ -105,35 +105,37 @@ export const processNext = Effect.fn("leads.processNext")(function* (): Effect.f
   return true;
 });
 
-export const processNextCommand = Effect.fn("leads.processNextCommand")(function* (): Effect.fn.Return<
-  "done" | "empty" | "requeued",
-  QueueError,
-  LeadQueue | TextingBot
-> {
-  const queue = yield* LeadQueue;
-  const bot = yield* TextingBot;
-  if (bot.applyCommand === undefined) return "empty";
-  const maybeRaw = yield* queue.claimNextCommand;
-  if (Option.isNone(maybeRaw)) return "empty";
-  const raw = maybeRaw.value;
-  const outcome = yield* bot.applyCommand(raw).pipe(
-    Effect.retry(handoffRetrySchedule),
-    Effect.as("ok" as const),
-    Effect.catchTag("HandoffError", (error) => Effect.succeed(error)),
-  );
-  if (outcome === "ok") {
+export const processNextCommand = Effect.fn("leads.processNextCommand")(
+  function* (): Effect.fn.Return<
+    "done" | "empty" | "requeued",
+    QueueError,
+    LeadQueue | TextingBot
+  > {
+    const queue = yield* LeadQueue;
+    const bot = yield* TextingBot;
+    if (bot.applyCommand === undefined) return "empty";
+    const maybeRaw = yield* queue.claimNextCommand;
+    if (Option.isNone(maybeRaw)) return "empty";
+    const raw = maybeRaw.value;
+    const outcome = yield* bot.applyCommand(raw).pipe(
+      Effect.retry(handoffRetrySchedule),
+      Effect.as("ok" as const),
+      Effect.catchTag("HandoffError", (error) => Effect.succeed(error)),
+    );
+    if (outcome === "ok") {
+      yield* queue.ackCommand(raw);
+      return "done";
+    }
+    if (outcome.retryable) {
+      log("ops_command_requeued", { code: code(outcome.reason) });
+      yield* queue.requeueCommand(raw);
+      return "requeued";
+    }
+    log("ops_command_dropped", { code: code(outcome.reason) });
     yield* queue.ackCommand(raw);
     return "done";
-  }
-  if (outcome.retryable) {
-    log("ops_command_requeued", { code: code(outcome.reason) });
-    yield* queue.requeueCommand(raw);
-    return "requeued";
-  }
-  log("ops_command_dropped", { code: code(outcome.reason) });
-  yield* queue.ackCommand(raw);
-  return "done";
-});
+  },
+);
 
 export const drainCommands: Effect.Effect<
   { readonly count: number; readonly requeued: boolean },
@@ -168,7 +170,9 @@ export const runPollCycle = (recovered: Ref.Ref<boolean>, observer?: PollObserve
     const isRecovered = yield* Ref.get(recovered);
     let recoveredWork = 0;
     if (!isRecovered) {
-      const movedCommands = yield* queue.recoverStaleCommands.pipe(Effect.retry(queueRetrySchedule));
+      const movedCommands = yield* queue.recoverStaleCommands.pipe(
+        Effect.retry(queueRetrySchedule),
+      );
       if (movedCommands > 0) log("ops_commands_recovered", { count: movedCommands });
       const movedLeads = yield* queue.recoverStale.pipe(Effect.retry(queueRetrySchedule));
       if (movedLeads > 0) log("website_leads_recovered", { count: movedLeads });

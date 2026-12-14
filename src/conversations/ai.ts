@@ -55,7 +55,9 @@ export function aiView(contactId: ContactId): AiView | null {
     dueNow: contact.turn_due_at !== null && contact.turn_due_at <= now,
     followUpDueAt: contact.follow_up_due_at,
     followUpDueNow:
-      contact.closed_at === null && contact.follow_up_due_at !== null && contact.follow_up_due_at <= now,
+      contact.closed_at === null &&
+      contact.follow_up_due_at !== null &&
+      contact.follow_up_due_at <= now,
     followUpReason: contact.follow_up_reason,
     tries: contact.turn_tries,
     fields: fieldsOf(contact),
@@ -64,7 +66,10 @@ export function aiView(contactId: ContactId): AiView | null {
 }
 
 export function saveConversationId(contactId: ContactId, conversationId: string): void {
-  db().run("UPDATE contacts SET openai_conversation_id = ? WHERE id = ?", [conversationId, contactId]);
+  db().run("UPDATE contacts SET openai_conversation_id = ? WHERE id = ?", [
+    conversationId,
+    contactId,
+  ]);
 }
 
 export function markShownToAi(contactId: ContactId, throughMessageId: number): void {
@@ -95,7 +100,10 @@ export function messagesNotShownToAi(contactId: ContactId, shownThrough: number)
     .map((m) => ({ ...m, hasAttachments: m.has_attachments === 1, sendKey: m.send_key }));
 }
 
-export function latestMessageShownToAiAt(contactId: ContactId, shownThrough: number): string | null {
+export function latestMessageShownToAiAt(
+  contactId: ContactId,
+  shownThrough: number,
+): string | null {
   const row = db()
     .query<{ at: string | null }, [number, number]>(
       "SELECT max(at) AS at FROM messages WHERE contact_id = ? AND (id <= ? OR author = 'ai')",
@@ -165,7 +173,10 @@ export function scheduleFollowUp(contactId: ContactId, reason: string): boolean 
   });
 }
 
-export function updateContactFields(contactId: ContactId, changes: Record<string, string | null>): string[] {
+export function updateContactFields(
+  contactId: ContactId,
+  changes: Record<string, string | null>,
+): string[] {
   return inTransaction(() => {
     const contact = contactRow(contactId);
     if (contact === null) return [];
@@ -179,7 +190,9 @@ export function updateContactFields(contactId: ContactId, changes: Record<string
     if (changed.length === 0) return [];
     db().run("UPDATE contacts SET fields = ? WHERE id = ?", [JSON.stringify(fields), contactId]);
     for (const key of changed) {
-      addEvent(contactId, "contact_updated", `AI saved ${fieldLabel(key)}: ${fields[key]}`, { field: key });
+      addEvent(contactId, "contact_updated", `AI saved ${fieldLabel(key)}: ${fields[key]}`, {
+        field: key,
+      });
     }
     return changed;
   });
@@ -203,7 +216,9 @@ export function recordCalendarEventCreated(
       "INSERT OR REPLACE INTO calendar_events (event_id, contact_id, external_id, start, created_at) VALUES (?, ?, ?, ?, ?)",
       [event.id, contactId, event.externalId, event.start, nowIso()],
     );
-    db().run("UPDATE contacts SET follow_up_due_at = NULL, follow_up_reason = NULL WHERE id = ?", [contactId]);
+    db().run("UPDATE contacts SET follow_up_due_at = NULL, follow_up_reason = NULL WHERE id = ?", [
+      contactId,
+    ]);
     addEvent(contactId, "calendar_event_created", text, { eventId: event.id });
   });
 }
@@ -226,12 +241,20 @@ export function recordCalendarEventChanged(
   inTransaction(() => {
     if (change.kind === "deleted") {
       db().run("UPDATE calendar_events SET deleted_at = ? WHERE event_id = ?", [nowIso(), eventId]);
-      db().run("UPDATE contacts SET follow_up_due_at = NULL, follow_up_reason = NULL WHERE id = ?", [contactId]);
+      db().run(
+        "UPDATE contacts SET follow_up_due_at = NULL, follow_up_reason = NULL WHERE id = ?",
+        [contactId],
+      );
     } else {
       db().run("UPDATE calendar_events SET start = ? WHERE event_id = ?", [change.start, eventId]);
     }
-    addEvent(contactId, change.kind === "deleted" ? "calendar_event_deleted" : "calendar_event_updated", text, {
-      eventId,
-    });
+    addEvent(
+      contactId,
+      change.kind === "deleted" ? "calendar_event_deleted" : "calendar_event_updated",
+      text,
+      {
+        eventId,
+      },
+    );
   });
 }

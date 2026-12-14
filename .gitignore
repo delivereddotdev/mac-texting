@@ -1,7 +1,14 @@
-decisions.tsv
-.audit/
 node_modules/
 data/
 dist/
-eval/runs/
 .env*
+.secrets
+*.sqlite*
+*.db
+*.jsonl
+*.log
+*.pem
+*.p12
+*.key
+.DS_Store
+eval/runs/

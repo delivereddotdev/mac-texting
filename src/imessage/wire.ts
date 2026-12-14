@@ -1,5 +1,11 @@
 import { z } from "zod";
-import { findContactByPhone, parsePhone, type ContactId, type IncomingRow, type SendOutcome } from "../conversations/index.ts";
+import {
+  findContactByPhone,
+  parsePhone,
+  type ContactId,
+  type IncomingRow,
+  type SendOutcome,
+} from "../conversations/index.ts";
 import type { RpcReply } from "./rpc.ts";
 
 const Routing = z.object({
@@ -38,13 +44,21 @@ export function privacyGate(message: unknown): Gated {
     rowid: id,
     contactId,
     fromMe: is_from_me,
-    row: { guid, text: text ?? "", at: new Date(created_at).toISOString(), hasAttachments: attachments.length > 0 },
+    row: {
+      guid,
+      text: text ?? "",
+      at: new Date(created_at).toISOString(),
+      hasAttachments: attachments.length > 0,
+    },
   };
 }
 
 export const Notification = z.discriminatedUnion("method", [
   z.object({ method: z.literal("message"), params: z.object({ message: z.unknown() }) }),
-  z.object({ method: z.literal("watch.overflow"), params: z.object({ resume_after_rowid: z.number().int() }) }),
+  z.object({
+    method: z.literal("watch.overflow"),
+    params: z.object({ resume_after_rowid: z.number().int() }),
+  }),
 ]);
 
 const Status = z.object({ database: z.object({ ready: z.boolean() }) });
@@ -85,8 +99,17 @@ export function judgeSend(reply: RpcReply): SendVerdict {
     case "result": {
       const result = SendResult.safeParse(reply.result);
       return result.success
-        ? { ...settled, ifMessagesNeverAnswers: unconfirmed("messages_unconfirmed"), guid: result.data.guid ?? null, askMessages: true }
-        : { ...settled, ifMessagesNeverAnswers: unconfirmed("unreadable_result"), askMessages: true };
+        ? {
+            ...settled,
+            ifMessagesNeverAnswers: unconfirmed("messages_unconfirmed"),
+            guid: result.data.guid ?? null,
+            askMessages: true,
+          }
+        : {
+            ...settled,
+            ifMessagesNeverAnswers: unconfirmed("unreadable_result"),
+            askMessages: true,
+          };
     }
     case "lost_before_write":
       return { ...settled, ifMessagesNeverAnswers: { kind: "not_sent", failure: "imsg_down" } };
@@ -96,13 +119,20 @@ export function judgeSend(reply: RpcReply): SendVerdict {
       const delivery = Delivery.safeParse(reply.data);
       const disposition = delivery.success ? delivery.data.disposition : undefined;
       if (reply.code === LANE_BLOCKED) {
-        return { ...settled, ifMessagesNeverAnswers: { kind: "not_sent", failure: "imsg_busy" }, restartImsg: true };
+        return {
+          ...settled,
+          ifMessagesNeverAnswers: { kind: "not_sent", failure: "imsg_busy" },
+          restartImsg: true,
+        };
       }
       if (delivery.success && delivery.data.retry_safe === true) {
         const blocked = reply.code === DISPATCH_FAILED && disposition === "not_started";
         return {
           ...settled,
-          ifMessagesNeverAnswers: { kind: "not_sent", failure: blocked ? "blocked_by_macos" : (disposition ?? "not_started") },
+          ifMessagesNeverAnswers: {
+            kind: "not_sent",
+            failure: blocked ? "blocked_by_macos" : (disposition ?? "not_started"),
+          },
           permission: blocked ? "needs_permission" : null,
         };
       }
@@ -142,7 +172,10 @@ export function judgeSendStatus(reply: RpcReply): MessagesSays {
       return { kind: "delivered" };
     case "failed": {
       const error = status.data.status_fields?.error;
-      return { kind: "failed", failure: error === undefined ? "messages_failed" : `messages_error_${error}` };
+      return {
+        kind: "failed",
+        failure: error === undefined ? "messages_failed" : `messages_error_${error}`,
+      };
     }
     default:
       return { kind: "not_yet" };

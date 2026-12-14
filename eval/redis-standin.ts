@@ -119,7 +119,7 @@ export function startRedisStandIn(initialSlots: Record<string, string> = {}): Re
         const target = asString(args[2]);
         let removed = 0;
         if (count >= 0) {
-          for (let i = 0; i < list.length; ) {
+          for (let i = 0; i < list.length;) {
             if (list[i] === target && (count === 0 || removed < count)) {
               list.splice(i, 1);
               removed += 1;
@@ -169,7 +169,9 @@ export function startRedisStandIn(initialSlots: Record<string, string> = {}): Re
       }
       const body = JSON.parse(text) as unknown;
       if (url.pathname === "/pipeline" && Array.isArray(body)) {
-        return Response.json(body.map((item) => (Array.isArray(item) ? runCommand(item) : { error: "BAD_COMMAND" })));
+        return Response.json(
+          body.map((item) => (Array.isArray(item) ? runCommand(item) : { error: "BAD_COMMAND" })),
+        );
       }
       if (!Array.isArray(body)) {
         return Response.json({ error: "BAD_COMMAND" }, { status: 400 });

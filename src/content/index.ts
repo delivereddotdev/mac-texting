@@ -32,7 +32,10 @@ function interpolateName(template: string, parentName?: string | null): string {
   if (!template.includes("{{name}}")) return template;
   const name = displayGreetingName(parentName);
   if (name === null) {
-    return template.replace(/(\bHey|\bHi)\s+\{\{name\}\},/g, "$1,").replace(/\s*\{\{name\}\}\s*/g, " ").trim();
+    return template
+      .replace(/(\bHey|\bHi)\s+\{\{name\}\},/g, "$1,")
+      .replace(/\s*\{\{name\}\}\s*/g, " ")
+      .trim();
   }
   return template.replaceAll("{{name}}", name);
 }
@@ -48,7 +51,10 @@ export function facts(): ContentFile[] {
   const dir = join(config().contentDir, "knowledge");
   return readdirSync(dir, { recursive: true, encoding: "utf8" })
     .map((path) => `knowledge/${path.split("\\").join("/")}`)
-    .filter((path) => path.endsWith(".md") && path !== "knowledge/README.md" && !path.startsWith(`${GREETINGS}/`))
+    .filter(
+      (path) =>
+        path.endsWith(".md") && path !== "knowledge/README.md" && !path.startsWith(`${GREETINGS}/`),
+    )
     .sort()
     .map(readContentFile);
 }
@@ -59,7 +65,8 @@ export function modelSettings(): ModelSettings {
 
 export function greetingFor(language: string): ContentFile {
   const own = `${GREETINGS}/${language}.md`;
-  const usable = /^[a-z]{2,3}(-[a-z0-9]+)?$/i.test(language) && existsSync(join(config().contentDir, own));
+  const usable =
+    /^[a-z]{2,3}(-[a-z0-9]+)?$/i.test(language) && existsSync(join(config().contentDir, own));
   return readContentFile(usable ? own : `${GREETINGS}/${FALLBACK_LANGUAGE}.md`);
 }
 
@@ -78,7 +85,8 @@ export function renderGreetingParts(raw: string, parentName?: string | null): st
 export function nudgeFor(language: string, parentName?: string | null): string {
   const normalized = language.trim().toLowerCase();
   const base = normalized.split("-")[0] ?? FALLBACK_LANGUAGE;
-  const template = NEXT_DAY_NUDGES[normalized] ?? NEXT_DAY_NUDGES[base] ?? NEXT_DAY_NUDGES[FALLBACK_LANGUAGE]!;
+  const template =
+    NEXT_DAY_NUDGES[normalized] ?? NEXT_DAY_NUDGES[base] ?? NEXT_DAY_NUDGES[FALLBACK_LANGUAGE]!;
   return interpolateName(template, parentName);
 }
 
@@ -87,12 +95,15 @@ export function placeholderFiles(): string[] {
     .filter((name) => name.endsWith(".md"))
     .sort()
     .map((name) => readContentFile(`${GREETINGS}/${name}`));
-  return [script(), ...facts(), ...greetings].filter((file) => file.placeholder).map((file) => file.path);
+  return [script(), ...facts(), ...greetings]
+    .filter((file) => file.placeholder)
+    .map((file) => file.path);
 }
 
 function readContentFile(path: string): ContentFile {
   const full = join(config().contentDir, path);
-  if (!existsSync(full)) throw new Error(`Content file ${path} is missing from ${config().contentDir}.`);
+  if (!existsSync(full))
+    throw new Error(`Content file ${path} is missing from ${config().contentDir}.`);
   const raw = readFileSync(full, "utf8");
   const [firstLine = "", ...rest] = raw.split("\n");
   const placeholder = firstLine.includes(PLACEHOLDER_MARKER);

@@ -1,8 +1,17 @@
 #!/usr/bin/env bun
 import { Database } from "bun:sqlite";
 import type { Subprocess } from "bun";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { FakeCalendar, LESSON_CALENDAR } from "../dev/fake-calendar.ts";
 import { FakeMessages } from "../dev/fake-imsg.ts";
@@ -66,7 +75,12 @@ function parseArgs(argv: string[]): CliOptions {
     } else if (arg === "--scenario" || arg === "-s") {
       const value = argv[++i];
       if (!value) throw new Error("--scenario requires a scenario id");
-      scenarioFilters.push(...value.split(",").map((s) => s.trim()).filter(Boolean));
+      scenarioFilters.push(
+        ...value
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean),
+      );
     } else if (arg === "--effort") {
       const value = argv[++i];
       if (!value || !VALID_EFFORTS.has(value as ReasoningEffort)) {
@@ -99,7 +113,7 @@ function parseArgs(argv: string[]): CliOptions {
 function readOpenRouterApiKey(): string | null {
   const fromEnv = process.env.OPENROUTER_API_KEY?.trim();
   if (fromEnv) return fromEnv;
-  const secretsFile = process.env.TEXTING_SECRETS_FILE?.trim() || join(homedir(), ".secrets");
+  const secretsFile = process.env.TEXTING_SECRETS_FILE?.trim() || "/dev/null";
   if (!existsSync(secretsFile)) return null;
   for (const line of readFileSync(secretsFile, "utf8").split("\n")) {
     const match = /^\s*(?:export\s+)?OPENROUTER_API_KEY\s*=\s*(.*)$/.exec(line);
@@ -110,10 +124,16 @@ function readOpenRouterApiKey(): string | null {
 }
 
 function openRouterBaseUrl(): string {
-  return (process.env.OPENROUTER_BASE_URL?.trim() || "https://openrouter.ai/api/v1").replace(/\/+$/, "");
+  return (process.env.OPENROUTER_BASE_URL?.trim() || "https://openrouter.ai/api/v1").replace(
+    /\/+$/,
+    "",
+  );
 }
 
-function readRepoSettings(effortOverride: ReasoningEffort | null): { model: string; reasoningEffort: string } {
+function readRepoSettings(effortOverride: ReasoningEffort | null): {
+  model: string;
+  reasoningEffort: string;
+} {
   const raw = JSON.parse(readFileSync(join(REPO_ROOT, "prompt", "settings.json"), "utf8")) as {
     model: string;
     reasoningEffort: string;
@@ -283,7 +303,10 @@ function readDbTurnState(sqlitePath: string, contactId: number): DbTurnState {
   }
 }
 
-function readDbSnapshot(sqlitePath: string, contactId: number): {
+function readDbSnapshot(
+  sqlitePath: string,
+  contactId: number,
+): {
   heldByOperator: boolean;
   fields: Record<string, string>;
   messages: RecordedMessage[];
@@ -337,7 +360,9 @@ function readDbSnapshot(sqlitePath: string, contactId: number): {
           trace: string | null;
         },
         [number]
-      >("SELECT id, started_at, ended_at, outcome, error, trace FROM turns WHERE contact_id = ? ORDER BY id")
+      >(
+        "SELECT id, started_at, ended_at, outcome, error, trace FROM turns WHERE contact_id = ? ORDER BY id",
+      )
       .all(contactId);
 
     const toolRows = db
@@ -378,7 +403,9 @@ function readDbSnapshot(sqlitePath: string, contactId: number): {
         }
       }
       const durationMs =
-        row.ended_at !== null ? Math.max(0, Date.parse(row.ended_at) - Date.parse(row.started_at)) : null;
+        row.ended_at !== null
+          ? Math.max(0, Date.parse(row.ended_at) - Date.parse(row.started_at))
+          : null;
       return {
         id: row.id,
         startedAt: row.started_at,
@@ -442,7 +469,11 @@ function readStartedPort(logPath: string): number | null {
     if (!line.trim()) continue;
     try {
       const parsed = JSON.parse(line) as { event?: string; port?: number };
-      if (parsed.event === "service_started" && typeof parsed.port === "number" && parsed.port > 0) {
+      if (
+        parsed.event === "service_started" &&
+        typeof parsed.port === "number" &&
+        parsed.port > 0
+      ) {
         return parsed.port;
       }
     } catch {
@@ -459,7 +490,10 @@ async function stopProcess(proc: Subprocess | null): Promise<void> {
   } catch {
     return;
   }
-  const exited = await Promise.race([proc.exited.then(() => true), Bun.sleep(4_000).then(() => false)]);
+  const exited = await Promise.race([
+    proc.exited.then(() => true),
+    Bun.sleep(4_000).then(() => false),
+  ]);
   if (!exited) {
     try {
       proc.kill("SIGKILL");
@@ -490,7 +524,12 @@ async function runScenario(
   const seededIds = new Set<string>();
   for (const ev of scenario.buildBusyEvents(startedDate)) {
     const id = ev.bookedEarlier
-      ? calendar.addBookedEarlier({ start: ev.start, end: ev.end, title: ev.title, notes: ev.notes })
+      ? calendar.addBookedEarlier({
+          start: ev.start,
+          end: ev.end,
+          title: ev.title,
+          notes: ev.notes,
+        })
       : calendar.addBusy(
           ev.calendar === "Lessons" ? LESSON_CALENDAR : { name: "Home", source: "iCloud" },
           { start: ev.start, end: ev.end, title: ev.title, notes: ev.notes },
@@ -523,7 +562,9 @@ async function runScenario(
       UPSTASH_REDIS_REST_URL: redis.url,
       UPSTASH_REDIS_REST_TOKEN: redis.token,
       OPENROUTER_API_KEY: options.apiKey,
-      ...(process.env.OPENROUTER_BASE_URL ? { OPENROUTER_BASE_URL: process.env.OPENROUTER_BASE_URL } : {}),
+      ...(process.env.OPENROUTER_BASE_URL
+        ? { OPENROUTER_BASE_URL: process.env.OPENROUTER_BASE_URL }
+        : {}),
     };
 
     const logFd = openSync(serviceLog, "a");
@@ -537,7 +578,9 @@ async function runScenario(
       `${scenario.id}: service port`,
       () => {
         if (proc?.exitCode !== null && proc?.exitCode !== undefined) {
-          throw new Error(`Service exited early (${proc.exitCode}): ${readFileSync(serviceLog, "utf8").slice(-400)}`);
+          throw new Error(
+            `Service exited early (${proc.exitCode}): ${readFileSync(serviceLog, "utf8").slice(-400)}`,
+          );
         }
         return readStartedPort(serviceLog);
       },
@@ -557,12 +600,18 @@ async function runScenario(
 
     await until(
       `${scenario.id}: messages health`,
-      () => api("GET", "/api/state").then((s) => s.health.messagesRead === "ok").catch(() => false),
+      () =>
+        api("GET", "/api/state")
+          .then((s) => s.health.messagesRead === "ok")
+          .catch(() => false),
       STARTUP_TIMEOUT_MS,
     );
 
     await api("PUT", "/api/reply-mode", { mode: "auto" });
-    const lead = await api("POST", "/api/leads", { phone: scenario.phone, language: scenario.language });
+    const lead = await api("POST", "/api/leads", {
+      phone: scenario.phone,
+      language: scenario.language,
+    });
     contactId = lead.contactId as number;
 
     await until(
@@ -570,7 +619,8 @@ async function runScenario(
       async () => {
         const thread = await api("GET", `/api/contacts/${contactId}`);
         return thread.timeline.some(
-          (item: any) => item.kind === "message" && item.author === "auto" && item.delivery === "sent",
+          (item: any) =>
+            item.kind === "message" && item.author === "auto" && item.delivery === "sent",
         );
       },
       15_000,
@@ -739,7 +789,11 @@ async function runScenario(
   };
 }
 
-async function runDryCheck(scenarios: EvalScenario[], effort: ReasoningEffort | null, simModel: string): Promise<void> {
+async function runDryCheck(
+  scenarios: EvalScenario[],
+  effort: ReasoningEffort | null,
+  simModel: string,
+): Promise<void> {
   const now = new Date();
   const seenIds = new Set<string>();
   const seenPhones = new Set<string>();
@@ -764,14 +818,21 @@ async function runDryCheck(scenarios: EvalScenario[], effort: ReasoningEffort | 
   const redis = startRedisStandIn({ "2026-12": "4", "2027-01": "6" });
   try {
     const auth = { authorization: `Bearer ${redis.token}`, "content-type": "application/json" };
-    const ping = (await (await fetch(redis.url, { method: "POST", headers: auth, body: JSON.stringify(["PING"]) })).json()) as {
+    const ping = (await (
+      await fetch(redis.url, { method: "POST", headers: auth, body: JSON.stringify(["PING"]) })
+    ).json()) as {
       result?: unknown;
     };
     if (ping.result !== "PONG") throw new Error("Redis stand-in PING failed");
-    const slots = (
-      await (await fetch(redis.url, { method: "POST", headers: auth, body: JSON.stringify(["HGETALL", "slots"]) })).json()
-    ) as { result?: unknown };
-    if (!Array.isArray(slots.result) || slots.result.length !== 4) throw new Error("Redis stand-in HGETALL failed");
+    const slots = (await (
+      await fetch(redis.url, {
+        method: "POST",
+        headers: auth,
+        body: JSON.stringify(["HGETALL", "slots"]),
+      })
+    ).json()) as { result?: unknown };
+    if (!Array.isArray(slots.result) || slots.result.length !== 4)
+      throw new Error("Redis stand-in HGETALL failed");
   } finally {
     await redis.stop();
   }
@@ -779,7 +840,9 @@ async function runDryCheck(scenarios: EvalScenario[], effort: ReasoningEffort | 
   const tmpDir = mkdtempSync(join(tmpdir(), "demo-eval-dry-"));
   try {
     prepareContentDir(join(tmpDir, "content"), effort);
-    const patched = JSON.parse(readFileSync(join(tmpDir, "content", "prompt", "settings.json"), "utf8")) as {
+    const patched = JSON.parse(
+      readFileSync(join(tmpDir, "content", "prompt", "settings.json"), "utf8"),
+    ) as {
       model: string;
       reasoningEffort: string;
     };
@@ -818,12 +881,18 @@ async function runDryCheck(scenarios: EvalScenario[], effort: ReasoningEffort | 
   console.log(`bot: ${settings.model} (effort: ${settings.reasoningEffort}) | sim: ${simModel}`);
   for (const s of scenarios) {
     const busyCount = s.buildBusyEvents(now).length;
-    console.log(`  [${s.language}] ${s.id.padEnd(26)} ${s.title} (maxTurns=${s.maxTurns}, busy=${busyCount})`);
+    console.log(
+      `  [${s.language}] ${s.id.padEnd(26)} ${s.title} (maxTurns=${s.maxTurns}, busy=${busyCount})`,
+    );
   }
 }
 
-async function runWithConcurrency<T, R>(items: T[], limit: number, work: (item: T) => Promise<R>): Promise<R[]> {
-  const results = new Array<R>(items.length);
+async function runWithConcurrency<T, R>(
+  items: T[],
+  limit: number,
+  work: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results: R[] = [];
   let cursor = 0;
   const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
     while (cursor < items.length) {
@@ -859,7 +928,7 @@ async function main(): Promise<void> {
 
   const apiKey = readOpenRouterApiKey();
   if (!apiKey) {
-    console.error("Missing OPENROUTER_API_KEY in environment or ~/.secrets");
+    console.error("Missing OPENROUTER_API_KEY in environment or TEXTING_SECRETS_FILE");
     process.exit(2);
   }
 
@@ -927,7 +996,10 @@ async function main(): Promise<void> {
   );
   console.log("-".repeat(86));
   for (const r of results) {
-    const failed = r.checks.filter((c) => !c.passed).map((c) => c.name).join(", ");
+    const failed = r.checks
+      .filter((c) => !c.passed)
+      .map((c) => c.name)
+      .join(", ");
     const tokens = `${r.usage.inputTokens}/${r.usage.outputTokens}`;
     console.log(
       `${(r.passed ? "PASS" : "FAIL").padEnd(6)} ${r.id.padEnd(26)} ${r.language.padEnd(4)} ${formatDuration(r.durationMs).padStart(6)} ${tokens.padStart(12)}  ${failed || "-"}`,

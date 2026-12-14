@@ -13,7 +13,11 @@ const Response = z.object({
   id: z.number(),
   result: z.unknown().optional(),
   error: z
-    .object({ code: z.number().catch(0), message: z.string().catch(""), data: z.unknown().optional() })
+    .object({
+      code: z.number().catch(0),
+      message: z.string().catch(""),
+      data: z.unknown().optional(),
+    })
     .optional(),
 });
 
@@ -25,7 +29,10 @@ export class ImsgChild {
   readonly #pending = new Map<number, Pending>();
   #nextId = 1;
 
-  constructor(bin: string, handlers: { onNotification(notification: unknown): void; onExit(): void }) {
+  constructor(
+    bin: string,
+    handlers: { onNotification(notification: unknown): void; onExit(): void },
+  ) {
     this.#bin = bin;
     this.#onNotification = handlers.onNotification;
     this.#onExit = handlers.onExit;
@@ -33,7 +40,12 @@ export class ImsgChild {
 
   start(): boolean {
     try {
-      this.#process = Bun.spawn([this.#bin, "rpc"], { stdin: "pipe", stdout: "pipe", stderr: "ignore", env: process.env });
+      this.#process = Bun.spawn([this.#bin, "rpc"], {
+        stdin: "pipe",
+        stdout: "pipe",
+        stderr: "ignore",
+        env: process.env,
+      });
     } catch {
       return false;
     }

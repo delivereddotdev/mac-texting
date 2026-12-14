@@ -19,7 +19,14 @@ import { sendLeadForContact } from "../meta/index.ts";
 import { LeadQueue, readUpstashConfig, UpstashConfig } from "./queue.ts";
 import { makeLeadWorkerLayer, TextingBot } from "./worker.ts";
 
-export { HandoffError, Lead, LeadLanguage, LeadRecord, LeadRecordFromJson, QueueError } from "./domain.ts";
+export {
+  HandoffError,
+  Lead,
+  LeadLanguage,
+  LeadRecord,
+  LeadRecordFromJson,
+  QueueError,
+} from "./domain.ts";
 export { LeadQueue, readUpstashConfig, UpstashConfig, type UpstashSettings } from "./queue.ts";
 export { CAPACITY_PER_MONTH, readOpenSlots, type OpenSlotsResult } from "./slots.ts";
 export {
@@ -100,7 +107,9 @@ export function sendDueNudges(): void {
   for (const due of dueNudges()) {
     if (inFlightNudges.has(due.contactId)) continue;
     inFlightNudges.add(due.contactId);
-    void send(() => beginNudgeText(due.contactId, nudgeFor(due.siteLanguage, due.parentName))).finally(() => {
+    void send(() =>
+      beginNudgeText(due.contactId, nudgeFor(due.siteLanguage, due.parentName)),
+    ).finally(() => {
       inFlightNudges.delete(due.contactId);
     });
   }
@@ -128,10 +137,15 @@ export function takeLead(lead: {
     greeting: parts[0] ?? "",
     attribution: lead.attribution ?? null,
   });
-  log("lead_taken", { contact: taken.contactId, created: taken.created, firstMessage: taken.firstMessage !== null });
+  log("lead_taken", {
+    contact: taken.contactId,
+    created: taken.created,
+    firstMessage: taken.firstMessage !== null,
+  });
   if (taken.created) void sendLeadForContact(taken.contactId).catch(() => undefined);
   const ticket = taken.firstMessage;
-  if (ticket !== null) void trackGreetingSequence(sendFirstGreetingSequence(taken.contactId, parts, ticket));
+  if (ticket !== null)
+    void trackGreetingSequence(sendFirstGreetingSequence(taken.contactId, parts, ticket));
   return { contactId: taken.contactId, created: taken.created };
 }
 
@@ -189,7 +203,7 @@ export async function stopWebsiteHandoff(): Promise<void> {
 }
 
 export async function drainGreetingSequences(): Promise<void> {
-  if (activeGreetingSequences.size > 0) await Promise.allSettled([...activeGreetingSequences]);
+  if (activeGreetingSequences.size > 0) await Promise.allSettled(activeGreetingSequences);
 }
 
 export function websiteHandoff(): WebsiteHandoffHealth {

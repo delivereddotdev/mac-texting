@@ -85,7 +85,9 @@ export function contactMetaProfile(id: ContactId): ContactMetaProfile | null {
 }
 
 export function contactMetaProfileByPhone(phone: Phone): ContactMetaProfile | null {
-  const contact = db().query<ContactRow, [string]>("SELECT * FROM contacts WHERE phone = ?").get(phone);
+  const contact = db()
+    .query<ContactRow, [string]>("SELECT * FROM contacts WHERE phone = ?")
+    .get(phone);
   if (contact === null) return null;
   return {
     contactId: contact.id,
@@ -96,7 +98,9 @@ export function contactMetaProfileByPhone(phone: Phone): ContactMetaProfile | nu
 }
 
 export function findContactByPhone(phone: Phone): ContactId | null {
-  const row = db().query<{ id: ContactId }, [string]>("SELECT id FROM contacts WHERE phone = ?").get(phone);
+  const row = db()
+    .query<{ id: ContactId }, [string]>("SELECT id FROM contacts WHERE phone = ?")
+    .get(phone);
   return row?.id ?? null;
 }
 
@@ -154,7 +158,10 @@ export function listActiveConversations(): ContactSummary[] {
 export function listContacts(): ContactSummary[] {
   return allContacts()
     .map(summarize)
-    .sort((a, b) => a.displayName.localeCompare(b.displayName, "en", { sensitivity: "base" }) || a.id - b.id);
+    .sort(
+      (a, b) =>
+        a.displayName.localeCompare(b.displayName, "en", { sensitivity: "base" }) || a.id - b.id,
+    );
 }
 
 export function getThread(id: number): Thread | null {
@@ -184,10 +191,15 @@ export function getThread(id: number): Thread | null {
     .all(id)
     .map((e) => ({ kind: "event", id: e.id, at: e.at, event: e.kind, text: e.text }));
   const timeline = [...messages, ...events].sort(
-    (a, b) => a.at.localeCompare(b.at) || (a.kind === b.kind ? a.id - b.id : a.kind === "event" ? -1 : 1),
+    (a, b) =>
+      a.at.localeCompare(b.at) || (a.kind === b.kind ? a.id - b.id : a.kind === "event" ? -1 : 1),
   );
   return {
-    contact: { ...summarize(contact), siteLanguage: contact.site_language, createdAt: contact.created_at },
+    contact: {
+      ...summarize(contact),
+      siteLanguage: contact.site_language,
+      createdAt: contact.created_at,
+    },
     timeline,
   };
 }

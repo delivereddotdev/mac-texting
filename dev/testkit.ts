@@ -69,7 +69,10 @@ export async function startTestService(
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     const text = await response.text();
-    return { status: response.status, body: response.headers.get("content-type")?.includes("json") ? JSON.parse(text) : text };
+    return {
+      status: response.status,
+      body: response.headers.get("content-type")?.includes("json") ? JSON.parse(text) : text,
+    };
   };
 
   const kit = {
@@ -133,5 +136,7 @@ export function messagesOf(thread: any): any[] {
 }
 
 export function eventsOf(thread: any): string[] {
-  return thread.timeline.filter((item: any) => item.kind === "event").map((item: any) => item.event);
+  return thread.timeline
+    .filter((item: any) => item.kind === "event")
+    .map((item: any) => item.event);
 }

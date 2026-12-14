@@ -1,5 +1,3 @@
-import { homedir } from "node:os";
-import { join } from "node:path";
 import { z } from "zod";
 
 const required = z.string().trim().min(1, "is missing");
@@ -8,7 +6,10 @@ const timezone = z
   .string()
   .trim()
   .min(1)
-  .refine((zone) => Intl.supportedValuesOf("timeZone").includes(zone) || zone === "UTC", "is not a known time zone");
+  .refine(
+    (zone) => Intl.supportedValuesOf("timeZone").includes(zone) || zone === "UTC",
+    "is not a known time zone",
+  );
 
 const port = z.coerce.number().int().min(0).max(65535);
 const quietSeconds = z.coerce.number().int().min(1).max(600);
@@ -25,11 +26,10 @@ const Environment = z.object({
   TEXTING_QUIET_SECONDS: quietSeconds.default(45),
   TEXTING_FIRST_TEXT_DELAY_SECONDS: firstTextDelaySeconds.default(150),
   TEXTING_FOLLOW_UP_SECONDS: followUpSeconds.default(150),
-  TEXTING_SECRETS_FILE: required.default(join(homedir(), ".secrets")),
+  TEXTING_SECRETS_FILE: required.default("/dev/null"),
   TEXTING_LEADS_ENV_FILE: required.optional(),
   OPENROUTER_BASE_URL: z.url().optional(),
   META_CAPI_BASE_URL: z.url().optional(),
-  META_PIXEL_ID: required.optional(),
   TEXTING_OPS_URL: z.url().optional(),
 });
 
@@ -47,7 +47,6 @@ export type Config = {
   leadsEnvFile: string | undefined;
   openrouterBaseUrl: string;
   metaCapiBaseUrl: string;
-  metaPixelId: string;
   opsUrl: string | undefined;
 };
 
@@ -64,7 +63,8 @@ export function loadConfig(): Config {
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
     const name = String(issue?.path[0] ?? "a setting");
-    const problem = issue?.code === "invalid_type" ? "is missing" : (issue?.message ?? "is invalid");
+    const problem =
+      issue?.code === "invalid_type" ? "is missing" : (issue?.message ?? "is invalid");
     throw new Error(`Setting ${name} ${problem}.`);
   }
   const env = parsed.data;
@@ -80,9 +80,14 @@ export function loadConfig(): Config {
     followUpSeconds: env.TEXTING_FOLLOW_UP_SECONDS,
     secretsFile: env.TEXTING_SECRETS_FILE,
     leadsEnvFile: env.TEXTING_LEADS_ENV_FILE,
-    openrouterBaseUrl: (env.OPENROUTER_BASE_URL ?? "https://openrouter.ai/api/v1").replace(/\/+$/, ""),
-    metaCapiBaseUrl: (env.META_CAPI_BASE_URL ?? "https://graph.facebook.com/v22.0").replace(/\/+$/, ""),
-    metaPixelId: env.META_PIXEL_ID ?? "123456789",
+    openrouterBaseUrl: (env.OPENROUTER_BASE_URL ?? "https://openrouter.ai/api/v1").replace(
+      /\/+$/,
+      "",
+    ),
+    metaCapiBaseUrl: (env.META_CAPI_BASE_URL ?? "https://graph.facebook.com/v22.0").replace(
+      /\/+$/,
+      "",
+    ),
     opsUrl: env.TEXTING_OPS_URL ? env.TEXTING_OPS_URL.replace(/\/+$/, "") : undefined,
   };
   return loaded;

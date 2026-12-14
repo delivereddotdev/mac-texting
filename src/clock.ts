@@ -48,7 +48,14 @@ function zonedWallClockToIso(
   const targetWallMs = Date.UTC(year, month - 1, day, hour, minute, 0);
   for (let pass = 0; pass < 2; pass += 1) {
     const actual = localParts(guessMs, timeZone);
-    const actualWallMs = Date.UTC(actual.year, actual.month - 1, actual.day, actual.hour, actual.minute, 0);
+    const actualWallMs = Date.UTC(
+      actual.year,
+      actual.month - 1,
+      actual.day,
+      actual.hour,
+      actual.minute,
+      0,
+    );
     guessMs += targetWallMs - actualWallMs;
   }
   return new Date(guessMs).toISOString();

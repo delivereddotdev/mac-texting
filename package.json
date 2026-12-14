@@ -1,15 +1,13 @@
 {
   "name": "mac-texting",
   "private": true,
+  "license": "MIT",
   "type": "module",
-  "packageManager": "bun@1.4.5",
   "scripts": {
-    "start": "bun src/main.ts serve",
+    "demo": "bun dev/walkthrough.ts",
+    "ui": "bun dev/ui-fixture.ts ready",
     "test": "bun test",
-    "build": "bun deploy/build.ts",
-    "deploy": "bun deploy/deploy.ts",
-    "setup-mini": "bun deploy/setup.ts",
-    "check-mini": "bun deploy/check.ts",
+    "build": "bun build --compile --production --no-compile-autoload-dotenv --no-compile-autoload-bunfig ./src/main.ts --outfile dist/mac-texting && swiftc -O -o dist/mac-calendar calendar-helper/main.swift -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker calendar-helper/Info.plist",
     "eval": "bun eval/run.ts",
     "eval:review": "bun eval/review.ts"
   },
@@ -26,5 +24,6 @@
     "@types/bun": "^1.4.5",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0"
-  }
+  },
+  "packageManager": "bun@1.4.5"
 }

@@ -43,15 +43,17 @@ export function inTransaction<T>(work: () => T): T {
 }
 
 export function readSetting(key: string): string | null {
-  const row = db().query<{ value: string }, [string]>("SELECT value FROM settings WHERE key = ?").get(key);
+  const row = db()
+    .query<{ value: string }, [string]>("SELECT value FROM settings WHERE key = ?")
+    .get(key);
   return row?.value ?? null;
 }
 
 export function writeSetting(key: string, value: string): void {
-  db().run("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value", [
-    key,
-    value,
-  ]);
+  db().run(
+    "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+    [key, value],
+  );
 }
 
 export function holdOneCopyLock(): { release(): void } {

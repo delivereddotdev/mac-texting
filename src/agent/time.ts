@@ -28,7 +28,8 @@ export function localIsoWithOffset(iso: string): string {
       .formatToParts(new Date(iso))
       .map((part) => [part.type, part.value]),
   );
-  const offset = parts.timeZoneName === "GMT" ? "+00:00" : String(parts.timeZoneName).replace("GMT", "");
+  const offset =
+    parts.timeZoneName === "GMT" ? "+00:00" : String(parts.timeZoneName).replace("GMT", "");
   return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}:${parts.second}${offset}`;
 }
 

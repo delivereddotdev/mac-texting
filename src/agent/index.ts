@@ -71,14 +71,21 @@ export function aiHealth(): AiHealth {
   return verdict === "done" ? "ok" : "failing";
 }
 
-export async function checkOpenRouter(): Promise<{ health: AiHealth; model: string; detail: string | null }> {
+export async function checkOpenRouter(): Promise<{
+  health: AiHealth;
+  model: string;
+  detail: string | null;
+}> {
   connectOpenRouter();
   const creds = openrouterCredentials();
   const { model } = modelSettings();
   if (creds === null) return { health: "no_key", model, detail: null };
   try {
     const headers = { authorization: `Bearer ${creds.apiKey}` };
-    const auth = await fetch(`${creds.baseUrl}/key`, { headers, signal: AbortSignal.timeout(CHECK_TIMEOUT_MS) });
+    const auth = await fetch(`${creds.baseUrl}/key`, {
+      headers,
+      signal: AbortSignal.timeout(CHECK_TIMEOUT_MS),
+    });
     if (!auth.ok) return { health: "failing", model, detail: `key_${auth.status}` };
     const modelReply = await fetch(`${creds.baseUrl}/model/${model}`, {
       headers,
@@ -193,7 +200,11 @@ async function takeTurn(contactId: ContactId): Promise<void> {
       followUpReason: isFollowUp ? view.followUpReason : null,
     });
     const history = conversationItems(contactId);
-    const model = recordingModel(contactId, new OpenAIResponsesModel(client, settings.model), input);
+    const model = recordingModel(
+      contactId,
+      new OpenAIResponsesModel(client, settings.model),
+      input,
+    );
     const agent = new Agent({
       name: "mac-texting",
       instructions,
@@ -205,7 +216,9 @@ async function takeTurn(contactId: ContactId): Promise<void> {
       },
       tools: turnTools({ contactId, turnId, isFollowUp: !parentTexted && view.followUpDueNow }),
     });
-    const result = await run(agent, [...history, ...input], { maxTurns: MAX_MODEL_REQUESTS_PER_TURN });
+    const result = await run(agent, [...history, ...input], {
+      maxTurns: MAX_MODEL_REQUESTS_PER_TURN,
+    });
     markShownToAi(contactId, through);
     endTurn(turnId, "done", null, {
       finalOutput: result.finalOutput ?? null,
@@ -231,7 +244,8 @@ async function takeTurn(contactId: ContactId): Promise<void> {
     const tries = view.tries + 1;
     log("turn_failed", { contact: contactId, turn: turnId, try: tries, code: code(failure) });
     const retryAfter = RETRY_AFTER_SECONDS[tries - 1];
-    if (tries >= MAX_TRIES || retryAfter === undefined) giveUpTurn(contactId, view.dueAt, tries, view.followUpDueAt);
+    if (tries >= MAX_TRIES || retryAfter === undefined)
+      giveUpTurn(contactId, view.dueAt, tries, view.followUpDueAt);
     else retryTurnAt(contactId, isoAfterSeconds(retryAfter), isFollowUp);
   }
 }
